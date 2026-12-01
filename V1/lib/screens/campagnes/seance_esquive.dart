@@ -231,7 +231,8 @@ class FenetreReaction extends StatelessWidget {
           '${r.nomAttaquant} $rate (${r.attaque})'
           '${mj ? ' contre ${r.nomReagit}' : ''}. '
           '${mj ? '${r.nomReagit} peut' : 'Tu peux'} utiliser '
-          '${r.competence} en réaction (une par manche, l\'esquive compte).',
+          '${r.competence} en réaction (une par manche, l\'esquive compte).'
+          '${r.condition.isEmpty ? '' : '\n\nCondition : ${r.condition}'}',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium,
         ),

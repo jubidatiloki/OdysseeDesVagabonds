@@ -79,6 +79,8 @@ void main() {
     ]) {
       expect(entree(nom).categories, contains(CategorieCompetence.reaction),
           reason: nom);
+      // Condition de la réaction (1/12/2026).
+      expect(entree(nom).competence.condition, isNotEmpty, reason: nom);
     }
     expect(entree('Brutalité').categories,
         isNot(contains(CategorieCompetence.reaction)));

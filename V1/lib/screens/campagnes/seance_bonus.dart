@@ -112,7 +112,7 @@ class BlocBonus extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
               key: const Key('donner-bonus'),
-              onPressed: s.joueurs.isEmpty
+              onPressed: s.joueurs.isEmpty && s.creatures.isEmpty
                   ? null
                   : () => showDialog<void>(
                         context: context,
@@ -317,16 +317,6 @@ class _DialogueBonusState extends State<DialogueBonus> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  if (_portee == PorteeBonus.etat)
-                    for (final x in s.creatures)
-                      if (!x.duCotePj)
-                        FilterChip(
-                          key: Key('cible-bonus-${x.id}'),
-                          label: Text(x.nomPublic),
-                          selected: _cibles.contains(x.id),
-                          onSelected: (oui) => setState(() =>
-                              oui ? _cibles.add(x.id) : _cibles.remove(x.id)),
-                        ),
                   for (final m in s.joueurs)
                     FilterChip(
                       key: Key('cible-bonus-${m.uid}'),
@@ -334,6 +324,24 @@ class _DialogueBonusState extends State<DialogueBonus> {
                       selected: _cibles.contains(m.uid),
                       onSelected: (oui) => setState(() =>
                           oui ? _cibles.add(m.uid) : _cibles.remove(m.uid)),
+                    ),
+                  // Toutes les créatures (1/12/2026) : compagnons, alliés,
+                  // neutres et ennemis, quel que soit le bonus.
+                  for (final x in s.creaturesOrdonnees)
+                    FilterChip(
+                      key: Key('cible-bonus-${x.id}'),
+                      avatar: Icon(
+                        x.duCotePj
+                            ? Icons.shield_outlined
+                            : x.neutre
+                                ? Icons.storefront_outlined
+                                : Icons.pets_outlined,
+                        size: 16,
+                      ),
+                      label: Text(s.estMj ? x.nom : x.nomPublic),
+                      selected: _cibles.contains(x.id),
+                      onSelected: (oui) => setState(() =>
+                          oui ? _cibles.add(x.id) : _cibles.remove(x.id)),
                     ),
                 ],
               ),

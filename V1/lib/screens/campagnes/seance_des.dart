@@ -407,17 +407,27 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
   /// Mode Réaction : les réactions possibles de la fiche (26/11/2026).
   String _texteReaction() {
     final f = _s.attaquant.fiche;
+    // Avec leur condition (1/12/2026).
+    String avecCondition(String nom, [String suffixe = '']) {
+      final c = f == null ? null : _competenceNommee(f, nom);
+      final condition = c == null || c.condition.isEmpty
+          ? ''
+          : ' : ${c.condition.replaceFirst(RegExp(r'\.$'), '')}';
+      return '$nom$suffixe$condition';
+    }
+
     final noms = f == null
         ? const <String>[]
         : [
-            ..._reactions(f, GenreReaction.reaction),
+            for (final n in _reactions(f, GenreReaction.reaction))
+              avecCondition(n),
             for (final n in _reactions(f, GenreReaction.siActif))
-              '$n (si actif)',
+              avecCondition(n, ' (si actif)'),
           ];
     return noms.isEmpty
         ? 'Réaction : aucune compétence de réaction ; tests et dégâts '
             'restent possibles.'
-        : 'Réaction : ${noms.join(', ')}. Notée comme telle dans les logs.';
+        : 'Réaction : ${noms.join(' ; ')}. Notée comme telle dans les logs.';
   }
 
   /// Compétence qui donne la créature [id] au personnage (pour son RANG).

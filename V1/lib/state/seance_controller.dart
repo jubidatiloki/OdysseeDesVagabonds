@@ -45,6 +45,11 @@ class SeanceController extends ChangeNotifier {
     final s = _service;
     if (c == null || s == null) return;
     _carte = c.estMj(uid) ? kCarteScript : kCarteNotes;
+    // Joueur : envoi automatique de sa fiche pendant la séance (1/12/2026).
+    if (!c.estMj(uid)) {
+      _synchroForcee = true;
+      campagnes.compte.debutSeance();
+    }
     _numero = c.seance?.numero ?? 0;
     final seance = s.seance;
     void suivre<T>(Stream<T> flux, void Function(T) recevoir) =>
@@ -1249,6 +1254,15 @@ class SeanceController extends ChangeNotifier {
       _ressources = v;
       notifyListeners();
     }, onError: (Object _) {});
+    // Permissions changées (1/12/2026) : les fiches refusées avant sont
+    // réessayées vite, toutes les 3 secondes, comme au premier essai ;
+    // les flux en erreur sont relancés.
+    _essaisFiche.clear();
+    _minuterieEssaiFiches?.cancel();
+    _minuterieEssaiFiches = null;
+    for (final id in _fichesFlux.keys.toList()) {
+      if (!_fiches.containsKey(id)) _fichesFlux.remove(id)?.cancel();
+    }
     _suivreFiches();
   }
 
@@ -1303,7 +1317,9 @@ class SeanceController extends ChangeNotifier {
       }, onError: (Object _) {
         // Pas encore partagée (permission qui vient de changer, joueur qui
         // change de personnage) : nouvel essai dans quelques secondes.
+        // Partage retiré (1/12/2026) : l'ancienne copie n'est plus montrée.
         _fichesFlux.remove(id)?.cancel();
+        if (_fiches.remove(id) != null) notifyListeners();
         final n = (_essaisFiche[id] ?? 0) + 1;
         _essaisFiche[id] = n;
         if (n <= _essaisFicheMax) {
@@ -1407,6 +1423,9 @@ class SeanceController extends ChangeNotifier {
   /// Niveau du personnage du joueur, pour repérer une montée de niveau.
   int? _niveauVu;
 
+  /// Joueur : l'envoi automatique est forcé pendant cette séance.
+  var _synchroForcee = false;
+
   /// Objets portés par le personnage du joueur (ids), pour repérer un
   /// changement d'équipement.
   String? _equipementVu;
@@ -1505,12 +1524,12 @@ class SeanceController extends ChangeNotifier {
             ordreCombat(joueurs, _creatures, bonusInitiative: _bonusInitiative),
             embusques: embusques));
     if (erreur != null) return erreur;
-    // Embuscade (26/11/2026) : les créatures embusquées cachées sont
-    // révélées aux PJ.
+    // Embuscade (26/11/2026) : les créatures embusquées sont révélées aux
+    // PJ, carte et vrai nom (1/12/2026, choix de l'utilisateur).
     if (debut && embusques.isNotEmpty) {
       for (final c in [..._creatures]) {
-        if (c.cachee && embusques.contains(c.id)) {
-          await modifierCreature(c.copie(cachee: false));
+        if ((c.cachee || c.nomCache) && embusques.contains(c.id)) {
+          await modifierCreature(c.copie(cachee: false, nomCache: false));
         }
       }
     }
@@ -1590,43 +1609,96 @@ class SeanceController extends ChangeNotifier {
     }
     for (final j in _jets) {
       if (j.id.isEmpty || !vues.add(j.id)) continue;
-      if (!_etat.enCombat ||
-          j.genre != GenreJet.attaque ||
-          j.touche != false ||
-          j.ciblesIds.length != 1) {
-        continue;
+      if (j.genre != GenreJet.attaque) continue;
+      for (final (cible, ecart) in _ciblesRatees(j)) {
+        _proposerReaction(j, cible, ecart);
       }
-      final cible = j.ciblesIds.single;
-      if (cible == j.attaquant) continue;
-      final ecart = j.caCible == null ? null : j.caCible! - j.total;
-      Iterable<Competence>? competences;
-      if (!estMj && cible == uid) {
-        if (reactionUtilisee) continue;
-        competences = maFiche?.competencesAcquises.map((c) => c.competence);
-      } else if (estMj) {
-        for (final c in _creatures) {
-          if (c.id == cible && !c.morte) {
-            competences = [
-              for (final v in ficheCreature(c)?.voies ?? const <Voie>[])
-                ...v.competences,
-            ];
-          }
+    }
+  }
+
+  /// Cibles qu'une attaque a ratées, avec l'écart sous leur CA (`null` :
+  /// inconnu). Une cible : d'après le jet ; plusieurs : d'après « raté : … »
+  /// (1/12/2026). Un jet d'une version plus ancienne (sans les ids des
+  /// cibles) est relu d'après le nom de sa cible.
+  List<(String, int?)> _ciblesRatees(JetSeance j) {
+    final ecart = j.caCible == null ? null : j.caCible! - j.total;
+    if (j.touche == false) {
+      if (j.ciblesIds.length == 1) return [(j.ciblesIds.single, ecart)];
+      if (j.ciblesIds.isEmpty) {
+        if (_idParNom(j.cible) case final id?) return [(id, ecart)];
+      }
+      return const [];
+    }
+    if (j.touche == null) {
+      final rates =
+          RegExp(r'raté : (.+)$').firstMatch(j.sansComparaison)?.group(1);
+      if (rates == null) return const [];
+      return [
+        for (final nom in rates.split(', '))
+          if (_idParNom(nom.trim()) case final id?) (id, null),
+      ];
+    }
+    return const [];
+  }
+
+  /// Id d'un personnage ou d'une créature d'après son nom affiché.
+  String? _idParNom(String nom) {
+    if (nom.isEmpty) return null;
+    for (final m in joueurs) {
+      if (m.personnageNom == nom) return m.uid;
+    }
+    for (final c in _creatures) {
+      if (c.nom == nom || c.nomPublic == nom) return c.id;
+    }
+    return null;
+  }
+
+  /// Contact : d'après le jet, ou son libellé pour un jet d'une version
+  /// plus ancienne (ni distance, ni tir).
+  bool _auContact(JetSeance j) {
+    if (j.contact || j.ciblesIds.isNotEmpty) return j.contact;
+    final bas = j.libelle.toLowerCase();
+    return !bas.contains('distance') && !bas.contains('tir');
+  }
+
+  /// Réaction proposée à [cible] si sa fiche en a une que l'attaque
+  /// ratée déclenche.
+  void _proposerReaction(JetSeance j, String cible, int? ecart) {
+    final attaquant =
+        j.attaquant.isNotEmpty ? j.attaquant : (_idParNom(j.auteurNom) ?? '');
+    if (cible == attaquant) return;
+    Iterable<Competence>? competences;
+    if (!estMj && cible == uid) {
+      if (reactionUtilisee) return;
+      competences = maFiche?.competencesAcquises.map((c) => c.competence);
+    } else if (estMj) {
+      for (final c in _creatures) {
+        if (c.id == cible && !c.morte) {
+          competences = [
+            for (final v in ficheCreature(c)?.voies ?? const <Voie>[])
+              ...v.competences,
+          ];
         }
       }
-      if (competences == null) continue;
-      final noms =
-          reactionsDeclenchees(competences, contact: j.contact, ecart: ecart);
-      if (noms.isEmpty) continue;
-      _reactions.add(ReactionProposee(
-        competence: noms.first,
-        reagit: cible,
-        nomReagit: nomParticipant(cible),
-        attaquant: j.attaquant,
-        nomAttaquant: j.auteurNom,
-        attaque: j.libelle,
-        ecart: ecart,
-      ));
     }
+    if (competences == null) return;
+    final noms =
+        reactionsDeclenchees(competences, contact: _auContact(j), ecart: ecart);
+    if (noms.isEmpty) return;
+    final condition = [
+      for (final c in competences)
+        if (c.nom == noms.first) c.condition,
+    ].firstOrNull;
+    _reactions.add(ReactionProposee(
+      condition: condition ?? '',
+      competence: noms.first,
+      reagit: cible,
+      nomReagit: nomParticipant(cible),
+      attaquant: attaquant,
+      nomAttaquant: j.auteurNom,
+      attaque: j.libelle,
+      ecart: ecart,
+    ));
   }
 
   /// La fenêtre de réaction a été montrée (acceptée ou non).
@@ -1764,7 +1836,12 @@ class SeanceController extends ChangeNotifier {
   /// « DIST », « MAG »), 19/11/2026.
   int? caDe(String id, {String? contre}) {
     for (final c in _creatures) {
-      if (c.id == id) return c.ca ?? ficheCreature(c)?.ca;
+      if (c.id != id) continue;
+      // Bonus de CA de séance aussi pour les créatures (1/12/2026).
+      final base = c.ca ?? ficheCreature(c)?.ca;
+      return base == null
+          ? null
+          : base + BonusSeance.totalCa(bonus, id, contre: contre);
     }
     // La fiche si ce compte la lit, sinon la CA publiée par le joueur.
     int? base;
@@ -2593,6 +2670,7 @@ class SeanceController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_synchroForcee) campagnes.compte.finSeance();
     for (final id in _personnagesMarques) {
       Personnage.seancesEnCours.remove(id);
     }

@@ -7,6 +7,7 @@ import '../regles/fiche_calculee.dart';
 import '../regles/invocations.dart';
 import '../regles/progression.dart';
 import '../screens/bestiaire_screen.dart';
+import '../theme.dart';
 import 'cadre_repliable.dart';
 import 'libelles_sort.dart';
 import 'types_competence.dart';
@@ -149,6 +150,27 @@ class LigneCompetence extends StatelessWidget {
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: couleurTexte ?? scheme.primary,
                     ),
+                  ),
+                ],
+                // Condition d'une réaction (1/12/2026).
+                if (c.condition.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Row(
+                    key: Key('condition-reaction-${c.nom}'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.flash_on,
+                          size: 15, color: couleurTexte ?? OdvCouleurs.or),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          'Réaction : ${c.condition}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: couleurTexte ?? scheme.primary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
                 if (c.effet.isNotEmpty) ...[

@@ -101,6 +101,7 @@ const _guerrier = Classe(
           nom: 'Parade éclair',
           type: 'actif, réaction',
           declencheur: DeclencheurReaction(contact: true, ecartMin: 5),
+          condition: 'Une attaque au contact rate de 5.',
           jets: [
             JetCompetence(libelle: 'Parade éclair', des: '1d20', carac: 'DEX'),
           ],
@@ -1018,9 +1019,36 @@ void main() {
     final r = s.reactionsProposees.single;
     expect(
         (r.competence, r.attaquant, r.ecart), ('Parade éclair', 'bandit', 6));
+    expect(r.condition, 'Une attaque au contact rate de 5.');
     s.demanderReaction(r);
     expect(s.reactionsProposees, isEmpty);
     expect(s.reactionDemandee, r);
+    // Jet d'une version plus ancienne (sans les ids des cibles) : relu
+    // d'après le nom de la cible (1/12/2026).
+    await mj.lancer(
+      c,
+      JetSeance(
+        auteur: 'mj',
+        auteurNom: 'bandit',
+        libelle: 'Épée · toucher',
+        detail: '8',
+        total: 8,
+        date: DateTime.now(),
+        seance: 1,
+        lecteurs: const ['mj', 'j1', 'j2'],
+        genre: GenreJet.attaque,
+        mode: ModeJeu.combat,
+        cible: 'Brom',
+        caCible: 15,
+        touche: false,
+      ),
+    );
+    await pumpEventQueue();
+    final ancien = s.reactionsProposees.single;
+    expect((ancien.attaquant, ancien.ecart), ('bandit', 7));
+    s.reactionVue(ancien);
+    // Pendant la séance, l'envoi est automatique, même en manuel.
+    expect(compte.enSeance, isTrue);
     // Équipement changé : la fiche part en ligne même en envoi différé.
     await compte.regler(aChaqueModification: false);
     // Copie, comme l'onglet Inventaire (l'objet en mémoire reste intact).
@@ -1030,6 +1058,7 @@ void main() {
     await pumpEventQueue();
     expect(compte.nbEnAttente, 0);
     s.dispose();
+    expect(compte.enSeance, isFalse);
     campagnes.dispose();
     compte.dispose();
     personnages.dispose();
@@ -1041,7 +1070,9 @@ void main() {
     final c = p.campagne;
     final mjSeance = ServiceCampagnesMemoire(p.base, 'mj').seance;
     await mjSeance.ajouterCreature(
-        c, const CreatureSeance(id: 'o', nom: 'Ombre', cachee: true));
+        c,
+        const CreatureSeance(
+            id: 'o', nom: 'Ombre', cachee: true, nomCache: true));
     final personnages = PersonnagesController(EnMemoirePersonnageRepository());
     await personnages.charger();
     final compte = CompteController(
@@ -1098,6 +1129,8 @@ void main() {
     expect(await s.basculerMode(embusques: ['o']), isNull);
     await pumpEventQueue();
     expect(p.base.parties[c.id]!.creatures['o']!.cachee, isFalse);
+    // Et son vrai nom (1/12/2026).
+    expect(p.base.parties[c.id]!.creatures['o']!.nomCache, isFalse);
     notes = p.base.recaps[c.id]![1]!;
     expect(notes, contains(', sur une embuscade (Ombre)'));
     s.dispose();
@@ -4751,6 +4784,40 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, find.byKey(Key('retirer-bonus-${b.id}')));
       expect(partie.bonus, isEmpty);
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('MJ : bonus ou malus à n\'importe quelle créature',
+        (tester) async {
+      final x = await ouvrir(
+        tester,
+        'mj',
+        avant: (b, c) => ServiceCampagnesMemoire(b, 'mj')
+            .seance
+            .ajouterCreature(
+                c, const CreatureSeance(id: 'r', nom: 'Rat', ca: 12)),
+      );
+      final partie = x.base.parties[x.campagne.id]!;
+      final panneau = find
+          .descendant(
+            of: find.byKey(const Key('panneau-des')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const PageStorageKey('groupe-bonus')),
+        200,
+        scrollable: panneau,
+      );
+      await deplier(
+          tester, 'groupe-bonus', find.byKey(const Key('donner-bonus')));
+      await tap(tester, find.byKey(const Key('donner-bonus')));
+      await tester.enterText(find.byKey(const Key('bonus-nom')), 'Bénédiction');
+      // Le rat est proposé, quel que soit le bonus (pas seulement un état).
+      await tap(tester, find.byKey(const Key('cible-bonus-r')));
+      await tap(tester, find.byKey(const Key('valider-bonus')));
+      expect(partie.bonus.values.single.cibles, ['r']);
       await tester.pump(const Duration(seconds: 16));
       await tester.pumpAndSettle();
     });

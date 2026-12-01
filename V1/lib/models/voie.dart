@@ -754,7 +754,13 @@ class Competence {
     this.bonusDonnes = const [],
     this.ciblesMax = '',
     this.declencheur,
+    this.condition = '',
   });
+
+  /// Condition d'une réaction (1/12/2026) : quand on peut l'utiliser
+  /// (« une attaque au contact rate d'au moins 5 sous sa CA ») ; vide :
+  /// aucune.
+  final String condition;
 
   /// Réaction proposée dans une fenêtre (27/11/2026) : quand une attaque
   /// ratée la déclenche (Contre-attaque, Riposte) ; `null` : aucune.
@@ -857,6 +863,7 @@ class Competence {
         bonusDonnes: bonusDonnes,
         ciblesMax: ciblesMax ?? this.ciblesMax,
         declencheur: declencheur,
+        condition: condition,
       );
 
   /// Types du sort (offensif, support…), 1 ou 2 ; vide si ce n'est pas un
@@ -1012,6 +1019,7 @@ class Competence {
       bonusDonnes: bonusDonnes,
       ciblesMax: ciblesMax,
       declencheur: declencheur,
+      condition: condition,
     );
   }
 
@@ -1071,6 +1079,7 @@ class Competence {
         bonusDonnes: BonusDonne.listeDepuisJson(j['bonusDonne']),
         ciblesMax: '${j['ciblesMax'] ?? ''}'.trim(),
         declencheur: DeclencheurReaction.depuisJson(j['declencheur']),
+        condition: (j['condition'] as String? ?? '').trim(),
       );
 
   static Map<String, VarianteCompetence> _variantes(Object? j) => {

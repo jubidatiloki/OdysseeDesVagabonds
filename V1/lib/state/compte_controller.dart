@@ -132,6 +132,21 @@ class CompteController extends ChangeNotifier {
 
   /// Les modifications partent-elles tout de suite ?
   bool get envoiImmediat => _automatique && _aChaqueModification;
+
+  /// Séances ouvertes sur cet appareil (1/12/2026) : pendant une séance,
+  /// les modifications partent automatiquement, même en envoi manuel
+  /// (le MJ voit la fiche à jour).
+  int _seances = 0;
+  bool get enSeance => _seances > 0;
+
+  void debutSeance() {
+    _seances++;
+    if (nbEnAttente > 0) unawaited(_envoiAutomatique());
+  }
+
+  void finSeance() {
+    if (_seances > 0) _seances--;
+  }
   StreamSubscription<Utilisateur?>? _ecoute;
 
   Utilisateur? get utilisateur => _utilisateur;
@@ -172,7 +187,7 @@ class CompteController extends ChangeNotifier {
     }
     final depot = DepotDiffere(
       depotEnLigne(u.uid),
-      envoiImmediat: () => envoiImmediat,
+      envoiImmediat: () => envoiImmediat || enSeance,
       stockage: stockage,
       cle: 'attente.${u.uid}',
       surEnvoi: _marquerSynchro,

@@ -29,6 +29,42 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.87.0',
+    date: '01/12/2026',
+    changements: [
+      (
+        type: _a,
+        texte: 'Compétences : condition des réactions, affichée sur la fiche, '
+            'dans la fenêtre et en mode Réaction.',
+      ),
+      (
+        type: _m,
+        texte: 'Séance : le MJ donne un bonus ou un malus à toute créature '
+            '(et la CA des créatures en tient compte).',
+      ),
+      (
+        type: _m,
+        texte: 'Séance : sauvegarde automatique pendant la séance, même en '
+            'manuel (le joueur est prévenu).',
+      ),
+      (
+        type: _m,
+        texte: 'Embuscade : les créatures embusquées sont révélées aux PJ, '
+            'carte et vrai nom.',
+      ),
+      (
+        type: _c,
+        texte: 'Séance : fenêtre de réaction aussi avec un MJ sur une version '
+            'plus ancienne, ou une attaque sur plusieurs cibles.',
+      ),
+      (
+        type: _c,
+        texte: 'Séance : fiches entre PJ mieux suivies quand la permission '
+            'change (nouveaux essais, copie retirée).',
+      ),
+    ],
+  ),
+  (
     version: '0.86.0',
     date: '27/11/2026',
     changements: [

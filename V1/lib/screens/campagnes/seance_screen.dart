@@ -68,6 +68,34 @@ class _SeanceScreenState extends State<SeanceScreen>
     _seance.addListener(_verifierEsquives);
     _seance.addListener(_verifierReactions);
     _seance.addListener(_verifierTourAuSol);
+    // Sauvegarde en manuel (1/12/2026) : prévenir que la fiche part toute
+    // seule pendant la séance.
+    if (!_seance.estMj && !widget.contexte.campagnes.compte.envoiImmediat) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            key: const Key('info-synchro-seance'),
+            icon: const Icon(Icons.cloud_sync_outlined),
+            title: const Text('Sauvegarde automatique pendant la séance'),
+            content: const Text(
+              'Ta sauvegarde est réglée en manuel. Pendant la séance, ta '
+              'fiche est envoyée automatiquement, pour que le MJ la voie à '
+              'jour (PV, équipement, niveau). Le réglage manuel reprend '
+              'quand tu quittes la séance.',
+            ),
+            actions: [
+              FilledButton(
+                key: const Key('ok-info-synchro'),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Compris'),
+              ),
+            ],
+          ),
+        );
+      });
+    }
   }
 
   /// Tours déjà confirmés (« manche:actif ») : une question par tour.

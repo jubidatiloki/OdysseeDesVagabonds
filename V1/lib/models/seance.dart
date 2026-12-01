@@ -851,7 +851,11 @@ class ReactionProposee {
     required this.nomAttaquant,
     required this.attaque,
     this.ecart,
+    this.condition = '',
   });
+
+  /// Condition de la réaction (1/12/2026), rappelée dans la fenêtre.
+  final String condition;
 
   final String competence;
   final String reagit;
