@@ -249,6 +249,18 @@ class FirestoreServiceSeance implements ServiceSeance {
   }
 
   @override
+  Future<void> changerVisibiliteJet(
+    Campagne c,
+    String jetId,
+    VisibiliteJet visibilite,
+    List<String> lecteurs,
+  ) =>
+      _jets(c).doc(jetId).update({
+        'visibilite': visibilite.name,
+        'lecteurs': lecteurs,
+      });
+
+  @override
   Future<void> lancer(Campagne c, JetSeance jet) => _jets(c).add({
         ...jet.versJson(),
         // Heure du serveur : même ordre des logs sur tous les appareils.

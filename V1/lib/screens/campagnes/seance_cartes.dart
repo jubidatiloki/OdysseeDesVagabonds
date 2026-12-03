@@ -408,7 +408,7 @@ class ListeCartes extends StatelessWidget {
       for (final c in s.creaturesOrdonnees)
         if (c.ennemie) creature(c),
     ];
-    return ListView(
+    final liste = ListView(
       key: const Key('liste-cartes'),
       padding: const EdgeInsets.all(8),
       children: [
@@ -419,14 +419,6 @@ class ListeCartes extends StatelessWidget {
             icone: Icons.history_edu_outlined,
             titre: 'Script',
             onTap: () => _choisir(kCarteScript),
-          )
-        else
-          _Carte(
-            cle: 'carte-notes',
-            selectionnee: s.carte == kCarteNotes,
-            icone: Icons.edit_note,
-            titre: 'Mes notes de séance',
-            onTap: () => _choisir(kCarteNotes),
           ),
         // Cartes de la campagne diffusées par le MJ, en haut, dans leur
         // propre bloc (16/11/2026).
@@ -556,6 +548,25 @@ class ListeCartes extends StatelessWidget {
               label: const Text('Créer un butin'),
             ),
           ),
+      ],
+    );
+    if (s.estMj) return liste;
+    // Joueur (4/12/2026) : ses notes en bas à gauche, toujours visibles.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: liste),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: _Carte(
+            cle: 'carte-notes',
+            selectionnee: s.carte == kCarteNotes,
+            icone: Icons.edit_note,
+            titre: 'Mes notes de séance',
+            onTap: () => _choisir(kCarteNotes),
+          ),
+        ),
       ],
     );
   }

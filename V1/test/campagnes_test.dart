@@ -535,6 +535,60 @@ void main() {
       await tester.pumpAndSettle();
       x.campagnes.dispose();
     });
+
+    testWidgets(
+        'changer de personnage : mêmes règles que pour rejoindre, '
+        'création possible (4/12/2026)', (tester) async {
+      final base = BaseCampagnesMemoire(Random(5));
+      final mj = ServiceCampagnesMemoire(base, 'mj');
+      final c = await mj.creer(
+        nom: 'Valfroid',
+        mjNom: 'Ben',
+        parametres: const ParametresCampagne(personnageExistant: false),
+      );
+      final vieux = Personnage(
+        id: 'vieux',
+        nom: 'Vieux',
+        raceId: 'nain',
+        classeId: 'guerrier',
+        creeLe: DateTime(2020),
+      );
+      await ServiceCampagnesMemoire(base, 'j1')
+          .demander(base.campagnes[c.id]!, _membre('j1', 'Léa', _brom()));
+      await mj.accepter(base.campagnes[c.id]!, 'j1');
+      final x = await ouvrir(
+        tester,
+        base,
+        const Utilisateur(uid: 'j1', nom: 'Léa'),
+        fiches: [_brom(), vieux],
+      );
+      await tap(tester, find.byKey(const Key('campagnes-joueur')));
+      await tap(tester, find.byKey(Key('campagne-${c.id}')));
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('changer-personnage')), 200);
+      await tap(tester, find.byKey(const Key('changer-personnage')));
+      expect(
+          find.byKey(const Key('nouveau-personnage-demande')), findsOneWidget);
+      expect(
+          find.text('Nain · Guerrier · niveau 1 · créé avant la campagne : '
+              'refusé'),
+          findsOneWidget);
+      // Personnage refusé : rien ne se passe.
+      await tap(tester, find.byKey(const Key('changer-vieux')));
+      expect(find.byKey(const Key('changer-vieux')), findsOneWidget);
+      expect(base.membres[c.id]!['j1']!.personnageId, 'brom');
+      // Nouveau personnage : l'assistant de création s'ouvre.
+      await tap(tester, find.byKey(const Key('creer-personnage-changer')));
+      expect(
+        tester
+            .widget<CreationScreen>(find.byType(CreationScreen))
+            .rendreLeNouveau,
+        isTrue,
+      );
+      Navigator.of(tester.element(find.byType(CreationScreen))).pop();
+      await tester.pumpAndSettle();
+      x.campagnes.dispose();
+    });
   });
 
   group('cartes de la campagne', () {

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/campagnes.dart';
 import '../data/referentiel.dart';
@@ -129,6 +131,9 @@ class SeanceController extends ChangeNotifier {
     campagnes.addListener(_campagneChangee);
     personnages.addListener(_personnagesChanges);
     unawaited(_chargerTexte());
+    // Messages déjà lus (4/12/2026) : gardés quand on quitte la séance.
+    _lus.addAll(_lusMemoire[_cleLus] ?? const {});
+    unawaited(_chargerLus());
   }
 
   /// Écritures espacées : le joueur publie ses PV au plus toutes les
@@ -174,6 +179,44 @@ class SeanceController extends ChangeNotifier {
 
   /// Messages reçus déjà lus, par conversation (uid du joueur).
   final Map<String, int> _lus = {};
+
+  /// Messages lus, gardés quand on quitte puis rouvre la séance
+  /// (4/12/2026) : en mémoire, et sur l'appareil.
+  static final Map<String, Map<String, int>> _lusMemoire = {};
+
+  /// Tests : oublie les messages lus gardés en mémoire.
+  @visibleForTesting
+  static void oublierMessagesLus() => _lusMemoire.clear();
+  String get _cleLus => 'odv.messagesLus.$campagneId.$uid.$_numero';
+  var _ferme = false;
+
+  Future<void> _chargerLus() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final texte = prefs.getString(_cleLus);
+      if (texte == null) return;
+      var change = false;
+      for (final e in (jsonDecode(texte) as Map<String, dynamic>).entries) {
+        final n = (e.value as num).toInt();
+        if (n > (_lus[e.key] ?? 0)) {
+          _lus[e.key] = n;
+          change = true;
+        }
+      }
+      if (change && !_ferme) notifyListeners();
+    } catch (_) {
+      // Pas de stockage sur l'appareil (tests) : la mémoire suffit.
+    }
+  }
+
+  Future<void> _enregistrerLus() async {
+    _lusMemoire[_cleLus] = {..._lus};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_cleLus, jsonEncode(_lus));
+    } catch (_) {}
+  }
+
   Timer? _minuteriePresence;
   Timer? _minuterieAbsences;
 
@@ -1158,6 +1201,20 @@ class SeanceController extends ChangeNotifier {
     return 'Joueur';
   }
 
+  /// MJ (4/12/2026) : change la visibilité d'un jet des logs ; [joueur] :
+  /// le seul PJ qui le voit ([VisibiliteJet.unJoueur]).
+  Future<String?> changerVisibiliteJet(
+    JetSeance jet,
+    VisibiliteJet visibilite, {
+    String? joueur,
+  }) =>
+      _agir((s, c) => s.changerVisibiliteJet(
+            c,
+            jet.id,
+            visibilite,
+            lecteursDuJet(c, visibilite, auteur: jet.auteur, cible: joueur),
+          ));
+
   /// Lit une fois les messages des séances précédentes.
   Future<String?> chargerAnciensMessages() => _agir((s, c) async {
         final tous = await s.lireMessages(c);
@@ -1188,6 +1245,7 @@ class SeanceController extends ChangeNotifier {
     final recus = _recusAvec(joueur);
     if (recus == (_lus[joueur] ?? 0)) return;
     _lus[joueur] = recus;
+    unawaited(_enregistrerLus());
     notifyListeners();
   }
 
@@ -2695,6 +2753,7 @@ class SeanceController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _ferme = true;
     if (_synchroForcee) campagnes.compte.finSeance();
     for (final id in _personnagesMarques) {
       Personnage.seancesEnCours.remove(id);

@@ -306,6 +306,8 @@ Future<({BaseCampagnesMemoire base, Campagne campagne})> _partie({
 }
 
 void main() {
+  setUp(SeanceController.oublierMessagesLus);
+
   group('logs', () {
     JetSeance jet(String detail) => JetSeance(
           auteur: 'a',
@@ -959,6 +961,118 @@ void main() {
     compte.dispose();
     personnages.dispose();
   });
+
+  /// Contrôleur de séance du compte [uid] (4/12/2026).
+  Future<({SeanceController s, void Function() fermer})> controleur(
+    BaseCampagnesMemoire base,
+    Campagne c,
+    String uid,
+  ) async {
+    final personnages = PersonnagesController(
+      EnMemoirePersonnageRepository(const []),
+    );
+    await personnages.charger();
+    final compte = CompteController(
+      service: _Compte(Utilisateur(uid: uid)),
+      personnages: personnages,
+      local: personnages.repository,
+      depotEnLigne: (_) => EnMemoireDepotEnLigne(const []),
+    );
+    await compte.demarrer();
+    final campagnes = CampagnesController(
+      compte: compte,
+      service: (u) => ServiceCampagnesMemoire(base, u.uid),
+    );
+    await pumpEventQueue();
+    final s = SeanceController(
+      campagnes: campagnes,
+      personnages: personnages,
+      referentiel: _referentiel,
+      campagneId: c.id,
+    );
+    await pumpEventQueue();
+    return (
+      s: s,
+      fermer: () {
+        s.dispose();
+        campagnes.dispose();
+        compte.dispose();
+        personnages.dispose();
+      },
+    );
+  }
+
+  test('MJ : change la visibilité d\'un jet des logs (4/12/2026)', () async {
+    final p = await _partie();
+    final c = p.campagne;
+    await ServiceCampagnesMemoire(p.base, 'j1').seance.lancer(
+          c,
+          JetSeance(
+            auteur: 'j1',
+            auteurNom: 'brom',
+            libelle: 'Attaque',
+            detail: '12',
+            total: 12,
+            date: DateTime(2026, 12, 4),
+            seance: 1,
+            lecteurs: const ['mj', 'j1', 'j2'],
+          ),
+        );
+    final mj = await controleur(p.base, c, 'mj');
+    final jet = mj.s.jets.single;
+    Future<List<String>> vus(String uid) async => [
+          for (final j in await ServiceCampagnesMemoire(p.base, uid)
+              .seance
+              .ecouterJets(c, 1)
+              .first)
+            j.id,
+        ];
+    expect(await vus('j2'), [jet.id]);
+    // Caché aux autres joueurs : l'auteur et le MJ le voient encore.
+    expect(
+        await mj.s.changerVisibiliteJet(jet, VisibiliteJet.mjEtAuteur), isNull);
+    await pumpEventQueue();
+    expect(await vus('j2'), isEmpty);
+    expect(await vus('j1'), [jet.id]);
+    expect(mj.s.jets.single.visibilite, VisibiliteJet.mjEtAuteur);
+    // Un seul joueur : j2 seulement.
+    await mj.s.changerVisibiliteJet(mj.s.jets.single, VisibiliteJet.unJoueur,
+        joueur: 'j2');
+    await pumpEventQueue();
+    expect(await vus('j2'), [jet.id]);
+    expect(await vus('j1'), isEmpty);
+    // Un joueur ne peut pas le faire.
+    final j1 = await controleur(p.base, c, 'j1');
+    expect(await j1.s.changerVisibiliteJet(jet, VisibiliteJet.tous), isNotNull);
+    j1.fermer();
+    mj.fermer();
+  });
+
+  test('messages lus : gardés quand on quitte puis rouvre la séance', () async {
+    final p = await _partie();
+    final c = p.campagne;
+    await ServiceCampagnesMemoire(p.base, 'j1').seance.envoyerMessage(
+          c,
+          MessageSeance(
+            de: 'j1',
+            joueur: 'j1',
+            mj: 'mj',
+            texte: 'Bonjour',
+            date: DateTime(2026, 12, 4),
+            seance: 1,
+          ),
+        );
+    var mj = await controleur(p.base, c, 'mj');
+    expect(mj.s.nonLus, 1);
+    mj.s.marquerMessagesLus('j1');
+    expect(mj.s.nonLus, 0);
+    mj.fermer();
+    // Le MJ revient dans la séance : plus de pastille.
+    mj = await controleur(p.base, c, 'mj');
+    expect(mj.s.nonLus, 0);
+    mj.fermer();
+  });
+
   test('contrôleur PJ : réaction proposée, équipement envoyé tout de suite',
       () async {
     final p = await _partie();
@@ -3649,7 +3763,8 @@ void main() {
       await tap(tester, find.byKey(const Key('gerer-favoris')));
       await tap(tester, find.byKey(const Key('etoile-Moulinet')));
       await tap(tester, find.byTooltip('Fermer'));
-      expect(find.byKey(const Key('endurance-seance-0')), findsNothing);
+      // Les favoris restent aussi dans leur catégorie (4/12/2026).
+      expect(find.byKey(const Key('endurance-seance-0')), findsOneWidget);
       // Le groupe Favoris est en haut du panneau.
       await tester.scrollUntilVisible(
         find.byKey(const Key('favori-endurance-0')),
@@ -3666,7 +3781,7 @@ void main() {
         find.byKey(const PageStorageKey<String>('groupe-favoris')),
         findsOneWidget,
       );
-      expect(find.text('Moulinet : 2 PE'), findsOneWidget);
+      expect(find.byKey(const Key('favori-endurance-0')), findsOneWidget);
       // L'étoile du détail le retire des favoris.
       await tester.scrollUntilVisible(
         find.byKey(const Key('detail-competences')),
@@ -3675,8 +3790,8 @@ void main() {
       );
       await tap(tester, find.byKey(const Key('detail-competences')));
       final etoile = find.byIcon(Icons.star);
-      expect(etoile, findsOneWidget);
-      await tap(tester, etoile);
+      expect(etoile, findsWidgets);
+      await tap(tester, etoile.last);
       expect(find.byIcon(Icons.star), findsNothing);
       await tester.tap(find.text('Fermer'));
       await tester.pumpAndSettle();
@@ -3777,7 +3892,8 @@ void main() {
           scrollable: fenetre);
       await tap(tester, etoileAttaque.first);
       await tap(tester, find.byTooltip('Fermer'));
-      expect(find.byKey(const Key('test-seance-FOR')), findsNothing);
+      // Les favoris restent aussi dans leur catégorie.
+      expect(find.byKey(const Key('test-seance-FOR')), findsOneWidget);
       expect(find.byKey(const Key('favori-stat-0')), findsOneWidget);
       expect(find.byKey(const Key('favori-attaque-0')), findsOneWidget);
       await tester.pump(const Duration(seconds: 16));

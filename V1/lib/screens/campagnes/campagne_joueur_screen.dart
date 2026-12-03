@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/campagne.dart';
 import '../../widgets/consultation.dart';
+import '../creation_screen.dart';
 import 'campagnes_screen.dart';
 import 'creation_campagne_screen.dart';
 import 'fiche_partagee_screen.dart';
@@ -20,32 +21,77 @@ class CampagneJoueurScreen extends StatelessWidget {
   final ContexteCampagnes contexte;
   final String campagneId;
 
+  /// Choix « Créer un nouveau personnage » de la fenêtre de changement.
+  static const _nouveau = '__nouveau__';
+
   Future<void> _changerPersonnage(
     BuildContext context,
     Campagne c,
     MembreCampagne? moi,
   ) async {
     final personnages = contexte.personnages.personnages;
-    final id = await showDialog<String>(
+    // Mêmes règles que pour rejoindre (4/12/2026) : personnages admis
+    // seulement, et création d'un nouveau personnage possible.
+    var id = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
         title: const Text('Changer de personnage'),
         children: [
+          if (!c.parametres.personnageExistant)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                'Le MJ demande un nouveau personnage, créé pour cette '
+                'campagne.',
+                key: const Key('nouveau-personnage-demande'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           for (final p in personnages)
             SimpleDialogOption(
               key: Key('changer-${p.id}'),
-              onPressed: () => Navigator.pop(context, p.id),
+              onPressed: personnageAdmis(c, p)
+                  ? () => Navigator.pop(context, p.id)
+                  : null,
               child: ListTile(
+                enabled: personnageAdmis(c, p),
                 title: Text(p.nom),
-                subtitle: Text(resumePersonnage(contexte, p)),
+                subtitle: Text([
+                  resumePersonnage(contexte, p),
+                  if (!personnageAdmis(c, p)) 'créé avant la campagne : refusé',
+                ].join(' · ')),
                 selected: p.id == moi?.personnageId,
               ),
             ),
+          SimpleDialogOption(
+            key: const Key('creer-personnage-changer'),
+            onPressed: () => Navigator.pop(context, _nouveau),
+            child: const ListTile(
+              leading: Icon(Icons.person_add_alt_1_outlined),
+              title: Text('Créer un nouveau personnage'),
+            ),
+          ),
         ],
       ),
     );
+    if (id == _nouveau && context.mounted) {
+      id = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => CreationScreen(
+            referentiel: contexte.referentiel,
+            controller: contexte.personnages,
+            rendreLeNouveau: true,
+          ),
+        ),
+      );
+    }
     final p = id == null ? null : contexte.personnages.parId(id);
-    if (p == null || p.id == moi?.personnageId || !context.mounted) return;
+    if (p == null ||
+        p.id == moi?.personnageId ||
+        !personnageAdmis(c, p) ||
+        !context.mounted) {
+      return;
+    }
     // Nouvelle demande : le MJ valide le changement.
     final erreur = await contexte.campagnes.agir((s) async {
       if (c.joueurs.contains(s.uid)) await s.quitter(c);

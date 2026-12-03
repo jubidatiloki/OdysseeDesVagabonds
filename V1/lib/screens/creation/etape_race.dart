@@ -6,6 +6,8 @@ import '../../widgets/maitrises_restrictions.dart';
 import '../../widgets/carte_choix.dart';
 import '../../widgets/carte_selection.dart';
 import '../../widgets/profil_classe.dart';
+import '../../widgets/survol_detail.dart';
+import '../races_screen.dart';
 import '../../widgets/voie_detail.dart';
 
 class EtapeRace extends StatelessWidget {
@@ -49,87 +51,105 @@ class EtapeRace extends StatelessWidget {
         }
         final r = races[i - 1];
         final choisie = r.id == race?.id;
-        return CarteSelection(
-          titre: r.nom,
-          sousTitre: 'Dé de vie d${r.deVie} · Dé de mana d${r.deMana} · '
-              "Dé d'endurance d${r.deEndurance}",
-          selectionne: choisie,
-          onTap: () => onRace(r),
-          contenu: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Orientation et dés (curseurs) ; les modificateurs sont sur la
-              // ligne « Caractéristiques », en couleur.
-              InfosRace(r, modificateurs: false),
-              const SizedBox(height: 6),
-              if (r.aDesOrigines)
-                const LigneDetail(
-                  libelle: 'Caractéristiques',
-                  texte: 'selon l\'origine',
-                )
-              else
-                LigneModificateurs(r.modificateurs),
-              for (final passif in r.passifs)
-                LigneDetail(libelle: passif.nom, texte: _texte(passif)),
-              if (choisie && r.aDesOrigines)
-                _Choix(
-                  titre: 'Origine',
-                  options: [
-                    for (final o in r.origines) (id: o.id, nom: o.nom),
-                  ],
-                  selection: origineId,
-                  onChoix: onOrigine,
-                  details: _detailOrigine(r.origine(origineId)),
-                ),
-              if (choisie && r.aUnChoixDePassif)
-                _Choix(
-                  titre: 'Héritage (définitif)',
-                  options: [
-                    for (final o in r.optionsPassif) (id: o.id, nom: o.nom),
-                  ],
-                  selection: optionPassifId,
-                  onChoix: onOptionPassif,
-                  details: _detailPassif(r.optionPassif(optionPassifId)),
-                ),
-              // Choix lié à l'héritage (élément du souffle draconien).
-              if (choisie && r.optionPassif(optionPassifId)?.choix != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: CarteChoix(
-                    nom: r.optionPassif(optionPassifId)!.nom,
-                    choix: r.optionPassif(optionPassifId)!.choix!,
-                    valeur: choix[r.optionPassif(optionPassifId)!.choix!.cle],
-                    onChoisir: (o) => onChoix?.call(
-                      r.optionPassif(optionPassifId)!.choix!.cle,
-                      o,
+        // Fiche complète de la race au survol (4/12/2026).
+        return SurvolDetail(
+          detail: (_) => RaceDetail(race: r),
+          child: CarteSelection(
+            titre: r.nom,
+            sousTitre: 'Dé de vie d${r.deVie} · Dé de mana d${r.deMana} · '
+                "Dé d'endurance d${r.deEndurance}",
+            selectionne: choisie,
+            onTap: () => onRace(r),
+            contenu: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Orientation et dés (curseurs) ; les modificateurs sont sur la
+                // ligne « Caractéristiques », en couleur.
+                InfosRace(r, modificateurs: false),
+                const SizedBox(height: 6),
+                if (r.aDesOrigines)
+                  const LigneDetail(
+                    libelle: 'Caractéristiques',
+                    texte: 'selon l\'origine',
+                  )
+                else
+                  LigneModificateurs(r.modificateurs),
+                for (final passif in r.passifs)
+                  LigneDetail(libelle: passif.nom, texte: _texte(passif)),
+                if (choisie && r.aDesOrigines)
+                  _Choix(
+                    titre: 'Origine',
+                    options: [
+                      for (final o in r.origines) (id: o.id, nom: o.nom),
+                    ],
+                    selection: origineId,
+                    onChoix: onOrigine,
+                    details: _detailOrigine(r.origine(origineId)),
+                  ),
+                if (choisie && r.aUnChoixDePassif)
+                  _Choix(
+                    titre: 'Héritage (définitif)',
+                    options: [
+                      for (final o in r.optionsPassif) (id: o.id, nom: o.nom),
+                    ],
+                    selection: optionPassifId,
+                    onChoix: onOptionPassif,
+                    details: _detailPassif(r.optionPassif(optionPassifId)),
+                  ),
+                // Choix lié à l'héritage (élément du souffle draconien).
+                if (choisie && r.optionPassif(optionPassifId)?.choix != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: CarteChoix(
+                      nom: r.optionPassif(optionPassifId)!.nom,
+                      choix: r.optionPassif(optionPassifId)!.choix!,
+                      valeur: choix[r.optionPassif(optionPassifId)!.choix!.cle],
+                      onChoisir: (o) => onChoix?.call(
+                        r.optionPassif(optionPassifId)!.choix!.cle,
+                        o,
+                      ),
                     ),
                   ),
-                ),
-              if (choisie) ...[
+                if (choisie) ...[
+                  const SizedBox(height: 8),
+                  MaitrisesRestrictions(race: r),
+                ],
                 const SizedBox(height: 8),
-                MaitrisesRestrictions(race: r),
-              ],
-              if (r.voieRaciale != null) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    key: Key('voie-raciale-${r.id}'),
-                    onPressed: () => afficherVoies(
-                      context,
-                      titre: 'Voie raciale — ${r.nom}',
-                      introduction: 'Les rangs de la voie raciale sont offerts '
-                          'gratuitement aux niveaux impairs (1, 3, 5, 7, 9). '
-                          'Le rang 1 est acquis dès la création.',
-                      voies: [r.voieRaciale!],
-                      afficherCouts: false,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    // Fiche complète (téléphone : pas de survol).
+                    OutlinedButton.icon(
+                      key: Key('details-race-${r.id}'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => RaceDetailScreen(race: r),
+                        ),
+                      ),
+                      icon: const Icon(Icons.info_outline),
+                      label: const Text('Détails'),
                     ),
-                    icon: const Icon(Icons.auto_stories_outlined),
-                    label: const Text('Voir la voie raciale'),
-                  ),
+                    if (r.voieRaciale != null)
+                      OutlinedButton.icon(
+                        key: Key('voie-raciale-${r.id}'),
+                        onPressed: () => afficherVoies(
+                          context,
+                          titre: 'Voie raciale — ${r.nom}',
+                          introduction:
+                              'Les rangs de la voie raciale sont offerts '
+                              'gratuitement aux niveaux impairs (1, 3, 5, 7, 9). '
+                              'Le rang 1 est acquis dès la création.',
+                          voies: [r.voieRaciale!],
+                          afficherCouts: false,
+                        ),
+                        icon: const Icon(Icons.auto_stories_outlined),
+                        label: const Text('Voir la voie raciale'),
+                      ),
+                  ],
                 ),
               ],
-            ],
+            ),
           ),
         );
       },

@@ -29,6 +29,41 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.89.0',
+    date: '04/12/2026',
+    changements: [
+      (
+        type: _a,
+        texte:
+            "Séance : le MJ change la visibilité d'un jet dans les logs (toucher l'œil).",
+      ),
+      (
+        type: _a,
+        texte:
+            'Création : fiche complète des races et classes au survol, bouton « Détails ».',
+      ),
+      (
+        type: _m,
+        texte:
+            'Campagne : changer de personnage suit les règles pour rejoindre ; création possible.',
+      ),
+      (
+        type: _m,
+        texte:
+            'Séance : les notes du PJ sont en bas de la colonne de gauche, toujours visibles.',
+      ),
+      (
+        type: _m,
+        texte: 'Séance : les favoris restent aussi dans leur catégorie.',
+      ),
+      (
+        type: _c,
+        texte:
+            'Séance : les messages lus ne se signalent plus de nouveau au retour dans la séance.',
+      ),
+    ],
+  ),
+  (
     version: '0.88.0',
     date: '03/12/2026',
     changements: [

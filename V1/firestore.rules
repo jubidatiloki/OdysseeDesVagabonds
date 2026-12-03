@@ -198,6 +198,11 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/campagnes/$(id)).data.mj
             in request.resource.data.lecteurs;
         allow delete: if connecte() && mjDe(id);
+        // MJ (4/12/2026) : change la visibilité d'un jet des logs.
+        allow update: if connecte() && mjDe(id)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['visibilite', 'lecteurs'])
+          && soi() in request.resource.data.lecteurs;
       }
 
       // Dégâts à appliquer : lus et pris par leur destinataire.

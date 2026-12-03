@@ -61,6 +61,14 @@ abstract class ServiceSeance {
   /// Enregistre un jet (lisible par ses seuls lecteurs).
   Future<void> lancer(Campagne c, JetSeance jet);
 
+  /// MJ (4/12/2026) : change qui peut lire un jet déjà lancé.
+  Future<void> changerVisibiliteJet(
+    Campagne c,
+    String jetId,
+    VisibiliteJet visibilite,
+    List<String> lecteurs,
+  );
+
   /// Dégâts à appliquer : envoyés à leur destinataire, qui les suit et les
   /// prend une seule fois (`false` : déjà pris).
   Future<void> envoyerDegats(Campagne c, DegatsSeance degats);
@@ -285,6 +293,25 @@ class ServiceSeanceMemoire implements ServiceSeance {
   Future<void> retirerCreature(Campagne c, String creatureId) async {
     _exigerMj(c);
     _partie(c).creatures.remove(creatureId);
+    base.signaler();
+  }
+
+  @override
+  Future<void> changerVisibiliteJet(
+    Campagne c,
+    String jetId,
+    VisibiliteJet visibilite,
+    List<String> lecteurs,
+  ) async {
+    _exigerMj(c);
+    final jets = _partie(c).jets;
+    final i = jets.indexWhere((j) => j.id == jetId);
+    if (i < 0) return;
+    jets[i] = JetSeance.depuisJson(jetId, {
+      ...jets[i].versJson(),
+      'visibilite': visibilite.name,
+      'lecteurs': lecteurs,
+    });
     base.signaler();
   }
 

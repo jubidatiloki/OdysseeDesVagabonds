@@ -1536,16 +1536,11 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
   }
 
   Widget _groupeCompetences(FicheCalculee fiche, bool pasDeCible) {
-    final fav = fiche.personnage.favoris;
     // Ordre alphabétique (20/11/2026).
-    final jets = [
-      for (final j in _jetsCompetences(fiche))
-        if (!fav.contains(j.origine)) j,
-    ]..sort((a, b) => _alpha(a.libelle, b.libelle));
-    final actions = [
-      for (final a in fiche.actionsEndurance)
-        if (!fav.contains(a.origine)) a,
-    ]..sort((a, b) => _alpha(a.libelle, b.libelle));
+    final jets = [..._jetsCompetences(fiche)]
+      ..sort((a, b) => _alpha(a.libelle, b.libelle));
+    final actions = [...fiche.actionsEndurance]
+      ..sort((a, b) => _alpha(a.libelle, b.libelle));
     return _GroupeJets(
       cle: 'groupe-competences',
       memoire: 'groupe-competences-${_s.etat.mode.name}',
@@ -1850,7 +1845,6 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
     final nom = attaquant.nom;
     final attaques = _attaques();
     final pasDeCible = _visibilite == VisibiliteJet.unJoueur && _cible == null;
-    final fav = fiche?.personnage.favoris ?? const <String>{};
     final aptitudes = fiche == null ? const <JetSavoir>[] : _aptitudes(fiche);
     final favoris = fiche == null
         ? null
@@ -1859,14 +1853,9 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
     // combat, statistiques et aptitudes en exploration.
     final combat = _s.etat.enCombat;
     final mode = _s.etat.mode.name;
-    final attaquesAffichees = [
-      for (final a in attaques)
-        if (fiche == null || !fav.contains('att:${a.libelle}')) a,
-    ];
+    final attaquesAffichees = attaques;
     final sortsHorsFavoris = [
-      for (final s in fiche?.sorts ??
-          const <({Competence competence, int rangSort, int cout})>[])
-        if (!fav.contains(s.competence.nom)) s,
+      ...?fiche?.sorts,
     ]..sort((a, b) => _alpha(a.competence.nom, b.competence.nom));
     return ListView(
       key: const Key('panneau-des'),
@@ -2216,9 +2205,7 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
                   runSpacing: 6,
                   children: [
                     for (final c in Carac.values)
-                      if (!fav.contains('stat:${c.code}'))
-                        _puceStat(
-                            fiche, c, 'test-seance-${c.code}', pasDeCible),
+                      _puceStat(fiche, c, 'test-seance-${c.code}', pasDeCible),
                   ],
                 ),
               ],
@@ -2235,10 +2222,8 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final (i, j) in ([
-                      for (final j in aptitudes)
-                        if (!fav.contains('apt:${j.libelle}')) j,
-                    ]..sort((a, b) => _alpha(a.libelle, b.libelle)))
+                    for (final (i, j) in ([...aptitudes]
+                          ..sort((a, b) => _alpha(a.libelle, b.libelle)))
                         .indexed)
                       _puceAptitude(fiche, j, 'aptitude-seance-$i', pasDeCible),
                   ],
@@ -2631,7 +2616,7 @@ class _HistoriqueState extends State<_Historique> {
           onTap: () => setState(() => _ouvertes[_cle(s)] = !ouverte(s)),
         ),
         if (ouverte(s))
-          for (final j in s.jets) _LigneJet(jet: j),
+          for (final j in s.jets) _LigneJet(jet: j, seance: widget.seance),
       ],
     ];
     return ListView(
@@ -2713,9 +2698,48 @@ class _TitreSectionLogs extends StatelessWidget {
 
 /// Une ligne des logs : nature du jet, qui, quoi, dés et bonus, total.
 class _LigneJet extends StatelessWidget {
-  const _LigneJet({required this.jet});
+  const _LigneJet({required this.jet, required this.seance});
 
   final JetSeance jet;
+  final SeanceController seance;
+
+  /// MJ (4/12/2026) : change qui voit ce jet.
+  Future<void> _visibilite(BuildContext context, Offset global) async {
+    final s = seance;
+    final auteurPj = s.joueurs.any((m) => m.uid == jet.auteur);
+    final choix = await showMenu<(VisibiliteJet, String?)>(
+      context: context,
+      position: RelativeRect.fromLTRB(global.dx, global.dy, global.dx, 0),
+      items: [
+        for (final v in [
+          VisibiliteJet.tous,
+          if (auteurPj) VisibiliteJet.mjEtAuteur,
+          VisibiliteJet.mjSeul,
+        ])
+          CheckedPopupMenuItem(
+            key: Key('visibilite-jet-${v.name}'),
+            value: (v, null),
+            checked: jet.visibilite == v,
+            child: Text(v.libelle),
+          ),
+        for (final m in s.joueurs)
+          CheckedPopupMenuItem(
+            key: Key('visibilite-jet-joueur-${m.uid}'),
+            value: (VisibiliteJet.unJoueur, m.uid),
+            checked: jet.visibilite == VisibiliteJet.unJoueur &&
+                jet.lecteurs.contains(m.uid),
+            child: Text('Visible de ${m.personnageNom} seulement'),
+          ),
+      ],
+    );
+    if (choix == null) return;
+    final erreur =
+        await s.changerVisibiliteJet(jet, choix.$1, joueur: choix.$2);
+    if (erreur != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(erreur)));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2754,7 +2778,26 @@ class _LigneJet extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    if (j.visibilite != VisibiliteJet.tous)
+                    // MJ : touche l'œil pour changer la visibilité.
+                    if (seance.estMj && j.id.isNotEmpty)
+                      GestureDetector(
+                        key: Key('changer-visibilite-${j.id}'),
+                        onTapUp: (d) => _visibilite(context, d.globalPosition),
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Tooltip(
+                            message: '${j.visibilite.libelle} · toucher pour '
+                                'changer',
+                            child: Icon(
+                              j.visibilite == VisibiliteJet.tous
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 16,
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (j.visibilite != VisibiliteJet.tous)
                       Padding(
                         padding: const EdgeInsets.only(right: 4),
                         child: Tooltip(
