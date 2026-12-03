@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -1133,7 +1134,28 @@ void main() {
     expect(p.base.parties[c.id]!.creatures['o']!.nomCache, isFalse);
     notes = p.base.recaps[c.id]![1]!;
     expect(notes, contains(', sur une embuscade (Ombre)'));
+    // Deux critiques ensemble : les deux lignes sont notées (3/12/2026).
+    unawaited(
+        j1.lancer(c, jet(JetSeance.critiqueReussite, VisibiliteJet.tous)));
+    unawaited(
+        j1.lancer(c, jet(JetSeance.critiqueReussite, VisibiliteJet.tous)));
+    await pumpEventQueue();
+    expect(
+        'Réussite critique'.allMatches(p.base.recaps[c.id]![1]!), hasLength(3));
+    // Le MJ quitte la séance et revient : l'embuscade et l'ordre restent.
+    final ordre = p.base.parties[c.id]!.etat.ordreTour;
+    expect(p.base.parties[c.id]!.etat.embuscadeEnCours, isTrue);
     s.dispose();
+    final s2 = SeanceController(
+      campagnes: campagnes,
+      personnages: personnages,
+      referentiel: _referentiel,
+      campagneId: c.id,
+    );
+    await pumpEventQueue();
+    expect(p.base.parties[c.id]!.etat.embuscadeEnCours, isTrue);
+    expect(p.base.parties[c.id]!.etat.ordreTour, ordre);
+    s2.dispose();
     campagnes.dispose();
     compte.dispose();
     personnages.dispose();
@@ -1391,6 +1413,12 @@ void main() {
       );
       // Ancienne campagne : une action par tour.
       expect(ParametresCampagne.depuisJson(const {}).actionsParTour, 1);
+      // Notes de séances (3/12/2026) : PJ autorisés à les modifier.
+      final notes = ParametresCampagne.depuisJson(
+          const ParametresCampagne(editeursNotes: ['j1']).versJson());
+      expect(
+          (notes.editeurNotes('j1'), notes.editeurNotes('j2')), (true, false));
+      expect(defaut.editeursNotes, isEmpty);
       // États des créatures au masculin (20/11/2026).
       expect(
         [for (final e in EtatCreature.values) e.libelle],
@@ -1562,7 +1590,9 @@ void main() {
               ? 'groupe-stats'
               : cle.startsWith('aptitude-seance-')
                   ? 'groupe-aptitudes'
-                  : null;
+                  : cle.startsWith('competence-seance-')
+                      ? 'groupe-competences'
+                      : null;
       // Le panneau défile seul (pas ensureVisible : il ferait défiler les
       // onglets de la séance). Groupe affiché mais sans le bouton : il est
       // replié, on le déplie.
@@ -2329,7 +2359,9 @@ void main() {
               .onPressed,
           isNull);
       await tapDes(tester, 'competence-seance-1');
-      expect(partie.jets.last.libelle, 'Réaction · Parade éclair');
+      // Au tour de celui qui a fait réagir (3/12/2026).
+      expect(partie.jets.last.libelle,
+          startsWith('Réaction · Parade éclair · au tour de '));
       expect(
           tester
               .widget<InputChip>(find.byKey(const Key('competence-seance-0')))
@@ -2341,6 +2373,33 @@ void main() {
               .widget<OutlinedButton>(find.byKey(const Key('reaction')))
               .onPressed,
           isNull);
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('réaction : hors combat aussi, sans limite', (tester) async {
+      final x = await ouvrir(
+        tester,
+        'j1',
+        fiches: [
+          _brom()
+            ..rangsVoies['garde'] = 1
+            ..rangsVoies['chant'] = 1
+        ],
+      );
+      final partie = x.base.parties[x.campagne.id]!;
+      for (var i = 0; i < 2; i++) {
+        await tap(tester, find.byKey(const Key('reaction')));
+        expect(find.byKey(const Key('en-reaction')), findsOneWidget);
+        await tapDes(tester, 'competence-seance-1');
+        expect(partie.jets.last.libelle, 'Réaction · Parade éclair');
+        await tap(tester, find.byKey(const Key('fin-reaction')));
+      }
+      expect(
+          tester
+              .widget<OutlinedButton>(find.byKey(const Key('reaction')))
+              .onPressed,
+          isNotNull);
       await tester.pump(const Duration(seconds: 16));
       await tester.pumpAndSettle();
     });
@@ -4938,6 +4997,50 @@ void main() {
         isTrue,
       );
       expect(find.byKey(const Key('nom-objet-aleatoire')), findsOneWidget);
+    });
+
+    testWidgets('notes de séances : le MJ autorise un PJ à les modifier',
+        (tester) async {
+      final x = await ouvrir(tester, 'mj', taille: const Size(1800, 2600));
+      await tap(tester, find.byKey(const Key('seance-parametres')));
+      final caseJ1 = find.byKey(const Key('editeur-notes-j1'));
+      await tap(tester, caseJ1);
+      expect(x.base.campagnes[x.campagne.id]!.parametres.editeursNotes, ['j1']);
+    });
+
+    testWidgets('notes de séances : PJ autorisé, texte sans nom ni date',
+        (tester) async {
+      final x = await ouvrir(
+        tester,
+        'j1',
+        avant: (b, c) => ServiceCampagnesMemoire(b, 'mj').modifier(
+            c.copie(parametres: c.parametres.copie(editeursNotes: ['j1']))),
+      );
+      await tap(tester, find.byKey(const Key('seance-recaps')));
+      final n = x.base.campagnes[x.campagne.id]!.seance!.numero;
+      expect(find.byKey(Key('recap-$n')), findsOneWidget);
+      expect(find.byKey(Key('date-recap-$n')), findsNothing);
+      expect(find.byKey(Key('nom-recap-$n')), findsNothing);
+      // Le MJ a ajouté une ligne entre-temps : elle est gardée.
+      await ServiceCampagnesMemoire(x.base, 'mj')
+          .ecrireRecap(x.campagne.id, n, '- 20:00 · Début du combat');
+      await tester.enterText(find.byKey(Key('recap-$n')), 'Un pont.');
+      await tester.pump();
+      await tap(tester, find.byKey(Key('enregistrer-recap-$n')));
+      expect(find.byKey(const Key('conflit-recap')), findsNothing);
+      expect(x.base.recaps[x.campagne.id]![n],
+          'Un pont.\n- 20:00 · Début du combat');
+      // Notes réécrites par le MJ : on demande avant de remplacer.
+      await ServiceCampagnesMemoire(x.base, 'mj')
+          .ecrireRecap(x.campagne.id, n, 'Réécrit');
+      await tester.enterText(find.byKey(Key('recap-$n')), 'Un pont.');
+      await tester.pump();
+      await tap(tester, find.byKey(Key('enregistrer-recap-$n')));
+      expect(find.byKey(const Key('conflit-recap')), findsOneWidget);
+      await tap(tester, find.byKey(const Key('remplacer-recap')));
+      expect(x.base.recaps[x.campagne.id]![n], 'Un pont.');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('notes de séances : date, bouton actif s\'il y a du neuf',

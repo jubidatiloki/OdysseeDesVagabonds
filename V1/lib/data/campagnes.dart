@@ -333,7 +333,11 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
 
   @override
   Future<void> ecrireRecap(String campagneId, int numero, String texte) async {
-    _exigerMj(_lire(campagneId));
+    final c = _lire(campagneId);
+    // Joueur autorisé par le MJ (3/12/2026).
+    if (!c.joueurs.contains(uid) || !c.parametres.editeurNotes(uid)) {
+      _exigerMj(c);
+    }
     (base.recaps[campagneId] ??= {})[numero] = texte;
   }
 

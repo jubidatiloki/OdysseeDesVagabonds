@@ -4,7 +4,7 @@
 /// MAJEUR.MINEUR.CORRECTIF : MAJEUR 0 pendant la phase 1 (V1) ; MINEUR +1
 /// pour un lot de nouveautés ; CORRECTIF +1 pour des corrections seules.
 /// Chaque changement de version est noté dans le journal d'AVANCEMENT.md.
-const String kVersionApp = '0.87.0';
+const String kVersionApp = '0.88.0';
 
 /// Date de cette version (jj/mm/aaaa).
-const String kDateVersion = '01/12/2026';
+const String kDateVersion = '03/12/2026';

@@ -29,6 +29,37 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.88.0',
+    date: '03/12/2026',
+    changements: [
+      (
+        type: _a,
+        texte: 'Notes de séances : le MJ autorise des PJ à les modifier '
+            '(Paramètres de la séance).',
+      ),
+      (
+        type: _m,
+        texte: 'Réaction : aussi hors combat (sans limite), notée « au tour '
+            'de … » en combat.',
+      ),
+      (
+        type: _m,
+        texte: 'Notes de séances : bouton Recharger ; les lignes ajoutées '
+            'entre-temps sont gardées.',
+      ),
+      (
+        type: _c,
+        texte: "Séance : l'ordre d'une embuscade n'est plus perdu quand le MJ "
+            'quitte puis revient.',
+      ),
+      (
+        type: _c,
+        texte: 'Notes de séances : deux lignes automatiques arrivées ensemble '
+            "ne s'écrasent plus.",
+      ),
+    ],
+  ),
+  (
     version: '0.87.0',
     date: '01/12/2026',
     changements: [

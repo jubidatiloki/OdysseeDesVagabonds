@@ -779,8 +779,13 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
     final arme = genre == GenreJet.attaque ? _armes[libelle] : null;
     final libelleArme =
         arme == null || arme.isEmpty ? libelle : '$libelle · $arme';
+    // Réaction : faite au tour de celui qui l'a déclenchée (3/12/2026).
+    final actif = _s.etat.actif;
+    final auTourDe = actif == null || actif == _s.uid
+        ? ''
+        : ' · au tour de ${_nomActifVisible(actif)}';
     final libelleJet = parAttaquant && _enReaction
-        ? '${SeanceController.prefixeReaction}$libelleArme'
+        ? '${SeanceController.prefixeReaction}$libelleArme$auTourDe'
         : libelleArme;
     final action = parAttaquant && _nouvelleAction;
     _nouvelleAction = false;
@@ -1810,6 +1815,12 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
     );
   }
 
+  /// Nom de celui dont c'est le tour, tel que ce compte le voit.
+  String _nomActifVisible(String id) {
+    final nom = _s.nomCible(id, _visibilite);
+    return nom.isEmpty ? 'Créature inconnue' : nom;
+  }
+
   /// Réaction acceptée dans la fenêtre (27/11/2026) : mode Réaction (PJ),
   /// l'attaquant ciblé, la compétence cherchée dans les actions.
   void _prendreReaction() {
@@ -1831,6 +1842,8 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
   Widget build(BuildContext context) {
     super.build(context);
     _prendreReaction();
+    // Réaction d'un tour passé (ou d'avant un combat) : terminée.
+    if (_reactionPendant != null && !_enReaction) _reactionPendant = null;
     final theme = Theme.of(context);
     final attaquant = _s.attaquant;
     final fiche = attaquant.fiche;
@@ -2035,6 +2048,20 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
             ),
           ),
         ],
+        // Hors combat aussi (3/12/2026) : sans limite, jusqu'à « Terminer ».
+        if (!_s.estMj && !_s.etat.enCombat && !_enReaction)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: OutlinedButton.icon(
+                key: const Key('reaction'),
+                onPressed: () => setState(() => _reactionPendant = _tourActuel),
+                icon: const Icon(Icons.flash_on),
+                label: const Text('Réaction'),
+              ),
+            ),
+          ),
         if (_enReaction) ...[
           const SizedBox(height: 8),
           Row(

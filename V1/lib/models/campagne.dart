@@ -25,7 +25,15 @@ class ParametresCampagne {
     this.actionsParTour = 1,
     this.pjGerentLeurPion = true,
     this.pjGerentPionsAllies = false,
+    this.editeursNotes = const [],
   });
+
+  /// Joueurs (uid) autorisés par le MJ à modifier les notes de séances
+  /// (3/12/2026), de toutes les séances ; le nom et la date restent au MJ.
+  final List<String> editeursNotes;
+
+  /// Le joueur [uid] peut-il modifier les notes de séances ?
+  bool editeurNotes(String uid) => editeursNotes.contains(uid);
 
   /// Cartes (20/11/2026) : les PJ placent, déplacent et retirent le pion de
   /// leur personnage (et de leurs compagnons et invocations).
@@ -122,6 +130,7 @@ class ParametresCampagne {
     int? actionsParTour,
     bool? pjGerentLeurPion,
     bool? pjGerentPionsAllies,
+    List<String>? editeursNotes,
   }) =>
       ParametresCampagne(
         joueursMax: joueursMax ?? this.joueursMax,
@@ -147,6 +156,7 @@ class ParametresCampagne {
         actionsParTour: actionsParTour ?? this.actionsParTour,
         pjGerentLeurPion: pjGerentLeurPion ?? this.pjGerentLeurPion,
         pjGerentPionsAllies: pjGerentPionsAllies ?? this.pjGerentPionsAllies,
+        editeursNotes: editeursNotes ?? this.editeursNotes,
       );
 
   Map<String, dynamic> versJson() => {
@@ -167,6 +177,7 @@ class ParametresCampagne {
         'actionsParTour': actionsParTour,
         'pjGerentLeurPion': pjGerentLeurPion,
         'pjGerentPionsAllies': pjGerentPionsAllies,
+        if (editeursNotes.isNotEmpty) 'editeursNotes': editeursNotes,
       };
 
   factory ParametresCampagne.depuisJson(Object? j) {
@@ -191,6 +202,9 @@ class ParametresCampagne {
           .clamp(0, actionsParTourMax),
       pjGerentLeurPion: j['pjGerentLeurPion'] as bool? ?? true,
       pjGerentPionsAllies: j['pjGerentPionsAllies'] as bool? ?? false,
+      editeursNotes: [
+        for (final u in j['editeursNotes'] as List? ?? const []) '$u',
+      ],
     );
   }
 }

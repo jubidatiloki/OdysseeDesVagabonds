@@ -118,11 +118,18 @@ service cloud.firestore {
           .data.joueurs;
       }
 
-      // Script et notes : le MJ seulement ; récaps : lus par les joueurs.
+      // Script et notes : le MJ seulement ; récaps : lus par les joueurs,
+      // écrits aussi par les joueurs que le MJ autorise (3/12/2026).
       match /prive/{doc} {
         allow read: if connecte()
           && (mjDe(id) || doc == 'recaps' && membreDe(id));
-        allow write: if connecte() && mjDe(id);
+        allow write: if connecte()
+          && (mjDe(id) || doc == 'recaps' && membreDe(id) && editeurNotes(id));
+      }
+
+      function editeurNotes(campagne) {
+        return soi() in get(/databases/$(database)/documents/campagnes/$(campagne))
+          .data.parametres.get('editeursNotes', []);
       }
 
       // Membres : le MJ, le joueur lui-même et les autres joueurs acceptés.

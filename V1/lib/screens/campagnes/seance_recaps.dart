@@ -16,7 +16,12 @@ class OngletRecaps extends StatefulWidget {
     required this.contexte,
     required this.campagne,
     this.lecture = false,
+    this.editeur = false,
   });
+
+  /// Joueur autorisé par le MJ (3/12/2026) : modifie les textes, pas le nom
+  /// ni la date.
+  final bool editeur;
 
   final ContexteCampagnes contexte;
   final Campagne campagne;
@@ -67,8 +72,28 @@ class _OngletRecapsState extends State<OngletRecaps>
     });
   }
 
-  TextEditingController _texte(int n) => _textes[n] ??=
-      TextEditingController()..addListener(() => setState(() {}));
+  /// Relit les notes ; un texte en cours de modification est gardé.
+  Future<void> _recharger() async {
+    final modifies = {
+      for (final e in _textes.entries)
+        if (e.value.text != (_enregistres[e.key] ?? '')) e.key,
+    };
+    var recaps = <int, String>{};
+    final erreur = await widget.contexte.campagnes.agir((s) async {
+      recaps = await s.lireRecaps(widget.campagne.id);
+    });
+    if (!mounted || erreur != null) return;
+    setState(() {
+      for (final e in recaps.entries) {
+        if (modifies.contains(e.key)) continue;
+        _texte(e.key).text = e.value;
+        _enregistres[e.key] = e.value;
+      }
+    });
+  }
+
+  TextEditingController _texte(int n) => _textes[n] ??= TextEditingController()
+    ..addListener(() => setState(() {}));
 
   /// Date d'une séance : notée, sinon le début de la dernière séance.
   DateTime? _date(int n) {
@@ -113,13 +138,71 @@ class _OngletRecapsState extends State<OngletRecaps>
     ].join(' · ');
   }
 
+  /// Enregistre le texte (3/12/2026) : si les notes ont changé entre-temps
+  /// (lignes ajoutées par le MJ, un autre joueur…), les lignes ajoutées à la
+  /// fin sont gardées ; sinon, on demande avant de remplacer.
   Future<void> _enregistrer(int n) async {
     final messager = ScaffoldMessenger.of(context);
-    final texte = _texte(n).text;
+    var texte = _texte(n).text;
+    final base = (_enregistres[n] ?? '').trimRight();
+    var actuel = base;
+    final lecture = await widget.contexte.campagnes.agir((s) async {
+      actuel = (await s.lireRecaps(widget.campagne.id))[n] ?? '';
+    });
+    if (!mounted) return;
+    var fusion = false;
+    if (lecture == null && actuel.trimRight() != base) {
+      if (actuel.startsWith(base) && texte.startsWith(base)) {
+        final ajout = actuel.substring(base.length).trim();
+        if (ajout.isNotEmpty) texte = '${texte.trimRight()}\n$ajout';
+        fusion = true;
+      } else {
+        final choix = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            key: const Key('conflit-recap'),
+            title: const Text('Notes modifiées entre-temps'),
+            content: const Text(
+                'Quelqu\'un d\'autre a modifié ces notes depuis que tu les as '
+                'ouvertes. Remplacer par ton texte, ou reprendre le leur ?'),
+            actions: [
+              TextButton(
+                key: const Key('reprendre-recap'),
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Reprendre le leur'),
+              ),
+              FilledButton(
+                key: const Key('remplacer-recap'),
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Remplacer'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || choix == null) return;
+        if (!choix) {
+          setState(() {
+            _texte(n).text = actuel;
+            _enregistres[n] = actuel;
+          });
+          return;
+        }
+      }
+    }
     final erreur = await widget.contexte.campagnes
         .agir((s) => s.ecrireRecap(widget.campagne.id, n, texte));
-    if (erreur == null && mounted) setState(() => _enregistres[n] = texte);
-    messager.showSnackBar(SnackBar(content: Text(erreur ?? 'Enregistré.')));
+    if (erreur == null && mounted) {
+      setState(() {
+        if (fusion) _texte(n).text = texte;
+        _enregistres[n] = texte;
+      });
+    }
+    messager.showSnackBar(SnackBar(
+      content: Text(erreur ??
+          (fusion
+              ? 'Enregistré, avec les lignes ajoutées entre-temps.'
+              : 'Enregistré.')),
+    ));
   }
 
   Future<void> _choisirDate(int n) async {
@@ -155,7 +238,21 @@ class _OngletRecapsState extends State<OngletRecaps>
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('Notes de séances', style: theme.textTheme.titleLarge),
+          Row(
+            children: [
+              Expanded(
+                child:
+                    Text('Notes de séances', style: theme.textTheme.titleLarge),
+              ),
+              // Notes relues (3/12/2026) : celles du MJ ou d'un autre joueur.
+              IconButton(
+                key: const Key('recharger-recaps'),
+                tooltip: 'Recharger',
+                onPressed: _recharger,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
           Text(
             resume,
             key: const Key('resume-recaps'),
@@ -213,25 +310,27 @@ class _OngletRecapsState extends State<OngletRecaps>
       sousTitre: _sousTitre(n),
       // Les séances passées sont réduites : la dernière reste sous la main.
       ouvertAuDepart: n == derniere,
-      droite: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            key: Key('nom-recap-$n'),
-            tooltip: 'Nommer la séance',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => _nommer(n),
-            icon: const Icon(Icons.edit_outlined),
-          ),
-          IconButton(
-            key: Key('date-recap-$n'),
-            tooltip: 'Choisir la date',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => _choisirDate(n),
-            icon: const Icon(Icons.calendar_month_outlined),
-          ),
-        ],
-      ),
+      droite: widget.editeur
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: Key('nom-recap-$n'),
+                  tooltip: 'Nommer la séance',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _nommer(n),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+                IconButton(
+                  key: Key('date-recap-$n'),
+                  tooltip: 'Choisir la date',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _choisirDate(n),
+                  icon: const Icon(Icons.calendar_month_outlined),
+                ),
+              ],
+            ),
       enfants: [
         const SizedBox(height: 8),
         TextField(
@@ -271,8 +370,7 @@ class _OngletRecapsState extends State<OngletRecaps>
         child: TexteAVenir('Aucune séance pour l\'instant.'),
       );
     }
-    final ecrits =
-        _enregistres.values.where((t) => t.trim().isNotEmpty).length;
+    final ecrits = _enregistres.values.where((t) => t.trim().isNotEmpty).length;
     return _liste(
       '$derniere séance${derniere > 1 ? 's' : ''} · '
       '$ecrits récapitulatif${ecrits > 1 ? 's' : ''} écrit${ecrits > 1 ? 's' : ''}',

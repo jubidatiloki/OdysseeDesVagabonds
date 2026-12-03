@@ -61,6 +61,7 @@ class SeanceController extends ChangeNotifier {
       final debutCombat = v.enCombat && !_etat.enCombat;
       final ancien = _etat;
       _etat = v;
+      _recus.add('etat');
       unawaited(_decompterTours(ancien, v));
       // Fin du combat : les bonus « jusqu'à la fin du combat » s'arrêtent.
       if (ancien.enCombat && !v.enCombat) unawaited(_finirBonusCombat());
@@ -73,6 +74,7 @@ class SeanceController extends ChangeNotifier {
     });
     suivre(seance.ecouterBonus(c), (v) {
       _bonus = v;
+      _recus.add('bonus');
       unawaited(_ajusterOrdre());
     });
     suivre(seance.ecouterJets(c, _numero), (v) {
@@ -114,6 +116,7 @@ class SeanceController extends ChangeNotifier {
     });
     suivre(s.ecouterMembres(c.id), (v) {
       _membres = v;
+      _recus.add('membres');
       _noterMontees();
       _suivreFiches();
       _traiterDegats();
@@ -1246,6 +1249,7 @@ class SeanceController extends ChangeNotifier {
     _ressourcesFlux?.cancel();
     _creaturesFlux = s.seance.ecouterCreatures(c).listen((v) {
       _creatures = v;
+      _recus.add('creatures');
       _completerCa();
       unawaited(_synchroniserCompagnons());
       notifyListeners();
@@ -1332,9 +1336,19 @@ class SeanceController extends ChangeNotifier {
     }
   }
 
+  /// Données déjà reçues au moins une fois (état, bonus, membres,
+  /// créatures).
+  final Set<String> _recus = {};
+
   /// MJ : une initiative a changé (joueur arrivé) : ordre recalculé.
+  /// Seulement quand tout est arrivé (3/12/2026) : le MJ qui revient dans
+  /// la séance ne recalcule plus l'ordre sans les créatures (l'ordre de
+  /// l'embuscade était perdu).
   Future<void> _ajusterOrdre() async {
     if (!estMj || !_etat.enCombat) return;
+    if (!_recus.containsAll(const ['etat', 'bonus', 'membres', 'creatures'])) {
+      return;
+    }
     final ordre =
         ordreCombat(joueurs, _creatures, bonusInitiative: _bonusInitiative);
     if (listEquals(ordre, _etat.ordre)) return;
@@ -1815,7 +1829,18 @@ class SeanceController extends ChangeNotifier {
   /// MJ : ajoute une ligne horodatée (« - 20:15 · Lieu : Taverne ») au
   /// récapitulatif de la séance en cours (« Séances précédentes ») : les
   /// notes de séance se rédigent toutes seules.
-  Future<void> noterDansRecap(String ligne, {DateTime? maintenant}) async {
+  /// Lignes notées l'une après l'autre (3/12/2026) : deux critiques
+  /// arrivés ensemble relisaient le même texte, et l'une des deux lignes
+  /// était perdue.
+  Future<void> _fileRecap = Future.value();
+
+  Future<void> noterDansRecap(String ligne, {DateTime? maintenant}) {
+    final suite = _fileRecap.then((_) => _noterDansRecap(ligne, maintenant));
+    _fileRecap = suite.catchError((Object _) {});
+    return suite;
+  }
+
+  Future<void> _noterDansRecap(String ligne, DateTime? maintenant) async {
     final c = campagne;
     if (c == null || !estMj) return;
     final h = maintenant ?? DateTime.now();

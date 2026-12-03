@@ -203,7 +203,9 @@ class CampagneJoueurScreen extends StatelessWidget {
                                     body: OngletRecaps(
                                       contexte: contexte,
                                       campagne: c,
-                                      lecture: true,
+                                      lecture:
+                                          !c.parametres.editeurNotes(uid ?? ''),
+                                      editeur: true,
                                     ),
                                   ),
                                 ),

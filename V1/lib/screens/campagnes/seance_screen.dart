@@ -501,7 +501,8 @@ class _SeanceScreenState extends State<SeanceScreen>
           OngletRecaps(
             contexte: widget.contexte,
             campagne: s.campagne!,
-            lecture: !s.estMj,
+            lecture: !s.estMj && !s.campagne!.parametres.editeurNotes(s.uid),
+            editeur: !s.estMj,
           ),
         ReglesScreen(
           referentiel: widget.contexte.referentiel,
@@ -924,6 +925,37 @@ class _OngletParametresState extends State<_OngletParametres> {
               _Portions(preferences: widget.preferences),
             ],
           ),
+          // Notes de séances (3/12/2026) : PJ autorisés à les modifier.
+          if (s.estMj && s.joueurs.isNotEmpty)
+            BlocConsultation(
+              titre: 'Notes de séances',
+              icone: Icons.event_note_outlined,
+              children: [
+                const Text('PJ autorisés à modifier les notes de toutes les '
+                    'séances (le nom et la date restent au MJ) :'),
+                for (final m in s.joueurs)
+                  CheckboxListTile(
+                    key: Key('editeur-notes-${m.uid}'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: c.parametres.editeurNotes(m.uid),
+                    title: Text(
+                      m.personnageNom.isEmpty ? m.nom : m.personnageNom,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onChanged: (v) => _suivre(
+                      context,
+                      s.enregistrerParametres(c.parametres.copie(
+                        editeursNotes: [
+                          for (final u in c.parametres.editeursNotes)
+                            if (u != m.uid) u,
+                          if (v == true) m.uid,
+                        ],
+                      )),
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );
