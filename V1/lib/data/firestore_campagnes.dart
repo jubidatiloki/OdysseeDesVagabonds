@@ -169,13 +169,18 @@ class FirestoreServiceCampagnes implements ServiceCampagnes {
             .docs
             .map((d) => d.reference),
       );
-      refs.addAll(
-        (await carte.reference.collection('pions').get())
-            .docs
-            .map((d) => d.reference),
-      );
+      for (final sous in ['pions', 'marqueurs', 'signaux']) {
+        refs.addAll(
+          (await carte.reference.collection(sous).get())
+              .docs
+              .map((d) => d.reference),
+        );
+      }
       refs.add(carte.reference);
     }
+    refs.addAll(
+      (await _preparees(campagne).get()).docs.map((d) => d.reference),
+    );
     for (var i = 0; i < refs.length; i += 400) {
       final lot = _base.batch();
       for (final r in refs.skip(i).take(400)) {
@@ -467,6 +472,8 @@ class FirestoreServiceCampagnes implements ServiceCampagnes {
         'epaisseur': carte.epaisseur,
         'decalageX': carte.decalageX,
         'decalageY': carte.decalageY,
+        // Brouillard de guerre (4/12/2026).
+        'brouillard': (carte.brouillard.toList()..sort()),
       });
 
   @override
@@ -476,7 +483,15 @@ class FirestoreServiceCampagnes implements ServiceCampagnes {
     for (var i = 0; i < carte.morceaux; i++) {
       lot.delete(doc.collection('morceaux').doc('$i'));
     }
-    for (final p in (await doc.collection('pions').get()).docs) {
+    for (final sous in ['pions', 'marqueurs', 'signaux']) {
+      for (final p in (await doc.collection(sous).get()).docs) {
+        lot.delete(p.reference);
+      }
+    }
+    for (final p in (await _preparees(campagne)
+            .where('carte', isEqualTo: carte.id)
+            .get())
+        .docs) {
       lot.delete(p.reference);
     }
     lot.delete(doc);
@@ -513,6 +528,73 @@ class FirestoreServiceCampagnes implements ServiceCampagnes {
     }
     await lot.commit();
   }
+
+  CollectionReference<Map<String, dynamic>> _marqueurs(
+          Campagne campagne, CarteCampagne carte) =>
+      _cartes(campagne.id).doc(carte.id).collection('marqueurs');
+
+  CollectionReference<Map<String, dynamic>> _signaux(
+          Campagne campagne, CarteCampagne carte) =>
+      _cartes(campagne.id).doc(carte.id).collection('signaux');
+
+  CollectionReference<Map<String, dynamic>> _preparees(Campagne campagne) =>
+      _campagnes.doc(campagne.id).collection('preparees');
+
+  @override
+  Stream<List<MarqueurCarte>> ecouterMarqueurs(
+          Campagne campagne, CarteCampagne carte) =>
+      _marqueurs(campagne, carte).snapshots().map((s) => [
+            for (final d in s.docs) MarqueurCarte.depuisJson(d.id, d.data()),
+          ]);
+
+  @override
+  Future<void> placerMarqueur(
+      Campagne campagne, CarteCampagne carte, MarqueurCarte marqueur) {
+    final c = _marqueurs(campagne, carte);
+    return (marqueur.id.isEmpty ? c.doc() : c.doc(marqueur.id))
+        .set(marqueur.versJson());
+  }
+
+  @override
+  Future<void> retirerMarqueur(
+          Campagne campagne, CarteCampagne carte, String id) =>
+      _marqueurs(campagne, carte).doc(id).delete();
+
+  @override
+  Stream<List<SignalCarte>> ecouterSignaux(
+          Campagne campagne, CarteCampagne carte) =>
+      _signaux(campagne, carte).snapshots().map((s) => [
+            for (final d in s.docs) SignalCarte.depuisJson(d.id, d.data()),
+          ]);
+
+  @override
+  Future<void> pointer(
+          Campagne campagne, CarteCampagne carte, SignalCarte signal) =>
+      _signaux(campagne, carte).doc(uid).set(signal.versJson());
+
+  @override
+  Stream<List<CreatureSeance>> ecouterPreparees(Campagne campagne) =>
+      _preparees(campagne).snapshots().map((s) => [
+            for (final d in s.docs)
+              CreatureSeance.depuisDocuments(d.id, d.data(), d.data()),
+          ]);
+
+  @override
+  Future<String> preparerCreature(
+      Campagne campagne, CreatureSeance creature) async {
+    final doc = creature.id.isEmpty
+        ? _preparees(campagne).doc()
+        : _preparees(campagne).doc(creature.id);
+    await doc.set({
+      ...creature.versPublic(campagne.parametres),
+      ...creature.versMj(),
+    });
+    return doc.id;
+  }
+
+  @override
+  Future<void> retirerPreparee(Campagne campagne, String id) =>
+      _preparees(campagne).doc(id).delete();
 
   /// Images déjà lues pendant que l'application est ouverte (les 12
   /// dernières) : rouvrir une carte ne coûte aucune lecture.

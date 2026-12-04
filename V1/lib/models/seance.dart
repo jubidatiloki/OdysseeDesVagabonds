@@ -214,7 +214,10 @@ List<String> ordreCombat(
         nom: m.nom,
       ),
     for (final c in creatures)
-      if (!c.estCompagnon) (id: c.id, init: c.initiative, pj: 1, nom: c.nom),
+      // Préparée sur une carte et encore cachée (4/12/2026) : pas encore
+      // dans le combat.
+      if (!c.estCompagnon && !c.preparee)
+        (id: c.id, init: c.initiative, pj: 1, nom: c.nom),
   ]..sort((a, b) {
       final i = b.init.compareTo(a.init);
       if (i != 0) return i;
@@ -297,7 +300,15 @@ class CreatureSeance {
     this.toursRestants,
     this.allie = false,
     this.neutre = false,
+    this.carte = '',
   });
+
+  /// Carte de la campagne où le MJ l'a préparée (4/12/2026) ; vide : aucune.
+  /// Connue du MJ seul.
+  final String carte;
+
+  /// Préparée par le MJ et encore cachée aux PJ : groupe « Préparées ».
+  bool get preparee => carte.isNotEmpty && cachee;
 
   /// Nom montré aux PJ quand le MJ cache le vrai nom.
   static const String nomInconnu = 'Créature inconnue';
@@ -388,6 +399,7 @@ class CreatureSeance {
       toursRestants: toursRestants ?? this.toursRestants,
       allie: a,
       neutre: n,
+      carte: carte,
     );
   }
 
@@ -454,6 +466,7 @@ class CreatureSeance {
 
   /// Partie réservée au MJ.
   Map<String, dynamic> versMj() => {
+        if (carte.isNotEmpty) 'carte': carte,
         'nom': nom,
         'creatureId': creatureId,
         if (famille.isNotEmpty) 'famille': famille,
@@ -484,6 +497,7 @@ class CreatureSeance {
         toursRestants: (public['toursRestants'] as num?)?.toInt(),
         allie: public['allie'] as bool? ?? false,
         neutre: public['neutre'] as bool? ?? false,
+        carte: mj?['carte'] as String? ?? '',
       );
 }
 

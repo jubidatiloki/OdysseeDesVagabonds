@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../models/campagne.dart';
 import '../models/carte_campagne.dart';
 import '../models/personnage.dart';
+import '../models/seance.dart';
 import 'seance.dart';
 
 /// Campagnes en ligne d'un compte (uid). L'interface permet de remplacer
@@ -131,6 +132,37 @@ abstract class ServiceCampagnes {
   /// MJ (21/11/2026) : retire de toutes les cartes les pions d'une
   /// créature qui quitte la partie.
   Future<void> retirerPionsDe(Campagne campagne, String id);
+
+  /// Marqueurs d'une carte (4/12/2026 : fumée, feu, piège…), en direct.
+  Stream<List<MarqueurCarte>> ecouterMarqueurs(
+      Campagne campagne, CarteCampagne carte);
+
+  /// MJ : pose (id vide : nouveau) ou déplace un marqueur.
+  Future<void> placerMarqueur(
+      Campagne campagne, CarteCampagne carte, MarqueurCarte marqueur);
+
+  /// MJ : retire un marqueur.
+  Future<void> retirerMarqueur(
+      Campagne campagne, CarteCampagne carte, String id);
+
+  /// Endroits pointés sur une carte (4/12/2026), en direct.
+  Stream<List<SignalCarte>> ecouterSignaux(
+      Campagne campagne, CarteCampagne carte);
+
+  /// Pointe un endroit (signal du compte, remplacé à chaque fois).
+  Future<void> pointer(
+      Campagne campagne, CarteCampagne carte, SignalCarte signal);
+
+  /// MJ : créatures préparées sur les cartes (4/12/2026), en attente d'une
+  /// séance ; leur champ `carte` dit à quelle carte elles sont liées.
+  Stream<List<CreatureSeance>> ecouterPreparees(Campagne campagne);
+
+  /// MJ : prépare une créature (id vide : nouvelle) ; rend son id.
+  Future<String> preparerCreature(Campagne campagne, CreatureSeance creature);
+
+  /// MJ : retire une créature préparée (entrée dans la partie, ou
+  /// supprimée).
+  Future<void> retirerPreparee(Campagne campagne, String id);
 }
 
 /// Contrôles communs aux implémentations.
@@ -178,6 +210,13 @@ class BaseCampagnesMemoire {
 
   /// Pions (id de campagne → id de carte → id de pion → pion).
   final Map<String, Map<String, Map<String, PionCarte>>> pions = {};
+
+  /// Marqueurs et signaux (id de campagne → id de carte → id → élément).
+  final Map<String, Map<String, Map<String, MarqueurCarte>>> marqueurs = {};
+  final Map<String, Map<String, Map<String, SignalCarte>>> signaux = {};
+
+  /// Créatures préparées (id de campagne → id → créature).
+  final Map<String, Map<String, CreatureSeance>> preparees = {};
 
   /// Dates des séances (id de campagne → numéro → date).
   final Map<String, Map<int, DateTime>> datesRecaps = {};
@@ -308,6 +347,7 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
     base.membres.remove(campagne.id);
     base.parties.remove(campagne.id);
     base.cartes.remove(campagne.id);
+    base.preparees.remove(campagne.id);
     base.signaler();
   }
 
@@ -584,6 +624,7 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
         epaisseur: carte.epaisseur,
         decalageX: carte.decalageX,
         decalageY: carte.decalageY,
+        brouillard: carte.brouillard,
       ),
       image: x.image,
     );
@@ -595,6 +636,9 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
     _exigerMj(campagne);
     base.cartes[campagne.id]?.remove(carte.id);
     base.pions[campagne.id]?.remove(carte.id);
+    base.marqueurs[campagne.id]?.remove(carte.id);
+    base.signaux[campagne.id]?.remove(carte.id);
+    base.preparees[campagne.id]?.removeWhere((_, c) => c.carte == carte.id);
     base.signaler();
   }
 
@@ -671,6 +715,84 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
         const <Map<String, PionCarte>>[]) {
       pions.remove(id);
     }
+    base.signaler();
+  }
+
+  Stream<T> _suivreCarte<T>(T Function() lire) async* {
+    yield lire();
+    await for (final _ in base.changements) {
+      yield lire();
+    }
+  }
+
+  @override
+  Stream<List<MarqueurCarte>> ecouterMarqueurs(
+          Campagne campagne, CarteCampagne carte) =>
+      _suivreCarte(() => _litCarte(campagne, carte)
+          ? (base.marqueurs[campagne.id]?[carte.id]?.values.toList() ?? [])
+          : <MarqueurCarte>[]);
+
+  @override
+  Future<void> placerMarqueur(
+      Campagne campagne, CarteCampagne carte, MarqueurCarte marqueur) async {
+    _exigerMj(campagne);
+    final m = marqueur.id.isNotEmpty
+        ? marqueur
+        : MarqueurCarte.depuisJson(base.nouvelId(), marqueur.versJson());
+    ((base.marqueurs[campagne.id] ??= {})[carte.id] ??= {})[m.id] = m;
+    base.signaler();
+  }
+
+  @override
+  Future<void> retirerMarqueur(
+      Campagne campagne, CarteCampagne carte, String id) async {
+    _exigerMj(campagne);
+    base.marqueurs[campagne.id]?[carte.id]?.remove(id);
+    base.signaler();
+  }
+
+  @override
+  Stream<List<SignalCarte>> ecouterSignaux(
+          Campagne campagne, CarteCampagne carte) =>
+      _suivreCarte(() => _litCarte(campagne, carte)
+          ? (base.signaux[campagne.id]?[carte.id]?.values.toList() ?? [])
+          : <SignalCarte>[]);
+
+  @override
+  Future<void> pointer(
+      Campagne campagne, CarteCampagne carte, SignalCarte signal) async {
+    if (!_litCarte(campagne, carte)) {
+      throw const ErreurCampagne('Cette carte n\'est pas disponible.');
+    }
+    final s = SignalCarte.depuisJson(uid, signal.versJson());
+    ((base.signaux[campagne.id] ??= {})[carte.id] ??= {})[uid] = s;
+    base.signaler();
+  }
+
+  @override
+  Stream<List<CreatureSeance>> ecouterPreparees(Campagne campagne) =>
+      _suivreCarte(() => base.campagnes[campagne.id]?.estMj(uid) ?? false
+          ? (base.preparees[campagne.id]?.values.toList() ?? [])
+          : <CreatureSeance>[]);
+
+  @override
+  Future<String> preparerCreature(
+      Campagne campagne, CreatureSeance creature) async {
+    _exigerMj(campagne);
+    final id = creature.id.isNotEmpty ? creature.id : 'prep-${base.nouvelId()}';
+    (base.preparees[campagne.id] ??= {})[id] = CreatureSeance.depuisDocuments(
+      id,
+      creature.versPublic(campagne.parametres),
+      creature.versMj(),
+    );
+    base.signaler();
+    return id;
+  }
+
+  @override
+  Future<void> retirerPreparee(Campagne campagne, String id) async {
+    _exigerMj(campagne);
+    base.preparees[campagne.id]?.remove(id);
     base.signaler();
   }
 }

@@ -35,6 +35,36 @@ const List<VersionChangelog> kChangelog = [
       (
         type: _a,
         texte:
+            'Cartes : appui long ou clic droit pour montrer un endroit à tous (5 secondes).',
+      ),
+      (
+        type: _a,
+        texte:
+            'Cartes : brouillard de guerre peint case par case par le MJ, opaque pour les PJ.',
+      ),
+      (
+        type: _a,
+        texte:
+            'Cartes : marqueurs du MJ (fumée, feu, glace, piège…), à déplacer et agrandir.',
+      ),
+      (
+        type: _a,
+        texte:
+            'Cartes : créatures préparées à l\'avance, cachées en séance dans le groupe « Préparées ».',
+      ),
+      (
+        type: _a,
+        texte:
+            'Campagnes : export dans un fichier et import comme nouvelle campagne.',
+      ),
+      (
+        type: _m,
+        texte:
+            'Cartes : tous les réglages du MJ dans un panneau à côté de la carte.',
+      ),
+      (
+        type: _a,
+        texte:
             "Séance : le MJ change la visibilité d'un jet dans les logs (toucher l'œil).",
       ),
       (

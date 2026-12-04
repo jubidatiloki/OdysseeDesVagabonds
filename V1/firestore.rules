@@ -355,6 +355,28 @@ service cloud.firestore {
             && (mjDe(id) || membreDe(id) && carteDiffusee()
               && pionPermis(resource.data));
         }
+
+        // Marqueurs (4/12/2026 : fumée, feu…) : posés par le MJ, vus de
+        // tous sur une carte diffusée.
+        match /marqueurs/{marqueur} {
+          allow read: if connecte()
+            && (mjDe(id) || membreDe(id) && carteDiffusee());
+          allow write: if connecte() && mjDe(id);
+        }
+
+        // Endroits pointés (4/12/2026) : un signal par compte.
+        match /signaux/{compte} {
+          allow read: if connecte()
+            && (mjDe(id) || membreDe(id) && carteDiffusee());
+          allow write: if connecte() && compte == soi()
+            && (mjDe(id) || membreDe(id) && carteDiffusee());
+          allow delete: if connecte() && mjDe(id);
+        }
+      }
+
+      // Créatures préparées sur les cartes (4/12/2026) : le MJ seul.
+      match /preparees/{creature} {
+        allow read, write: if connecte() && mjDe(id);
       }
 
       // Notes personnelles d'une séance : le joueur seulement.

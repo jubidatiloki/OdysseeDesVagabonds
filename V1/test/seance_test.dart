@@ -11,6 +11,7 @@ import 'package:image/image.dart' as img;
 import 'package:odyssee_vagabonds/data/campagnes.dart';
 import 'package:odyssee_vagabonds/widgets/animation_lancer.dart';
 import 'package:odyssee_vagabonds/data/compte.dart';
+import 'package:odyssee_vagabonds/data/echange_campagne.dart';
 import 'package:odyssee_vagabonds/data/personnage_repository.dart';
 import 'package:odyssee_vagabonds/data/referentiel.dart';
 import 'package:odyssee_vagabonds/data/seance.dart';
@@ -1071,6 +1072,205 @@ void main() {
     mj = await controleur(p.base, c, 'mj');
     expect(mj.s.nonLus, 0);
     mj.fermer();
+  });
+
+  group('cartes : brouillard, marqueurs, signaux, préparées (4/12/2026)', () {
+    final port = CarteCampagne(
+      id: 'p',
+      nom: 'Port',
+      largeur: 40,
+      hauteur: 30,
+      octets: 10,
+      ajouteeLe: DateTime(2026),
+      colonnes: 4,
+    );
+
+    test('cases de la grille, bords compris', () {
+      final g = GrilleCarte(port);
+      expect((g.colonnes, g.lignes), (5, 4));
+      expect(g.caseDe(0.1, 0.1), 6);
+      final r = g.rectDe(6);
+      expect(r.gauche, 0);
+      expect(r.droite, closeTo(0.25, 1e-9));
+      expect(r.bas, closeTo(1 / 3, 1e-9));
+      // Décalée d'une demi-case : le bord gauche devient une case à part.
+      final d = GrilleCarte(port.copie(decalageX: 50));
+      expect(d.caseDe(0.05, 0.1) % d.colonnes, 0);
+      expect(d.caseDe(0.2, 0.1) % d.colonnes, 1);
+    });
+
+    test('brouillard enregistré ; effacé si le nombre de cases change', () {
+      final c = port.copie(brouillard: {6, 2});
+      final relue = CarteCampagne.depuisJson('p', c.versJson());
+      expect(relue.brouillard, {2, 6});
+      expect(port.versJson().containsKey('brouillard'), isFalse);
+      expect(c.copie(epaisseur: 3).brouillard, {2, 6});
+      expect(c.copie(colonnes: 8).brouillard, isEmpty);
+    });
+
+    test('marqueurs, signaux et pions préparés enregistrés', () {
+      final m = MarqueurCarte.depuisJson(
+          'm',
+          const MarqueurCarte(id: '', type: TypeMarqueur.feu, taille: 3)
+              .versJson());
+      expect((m.type, m.taille), (TypeMarqueur.feu, 3));
+      expect(m.copie(taille: 99).taille, MarqueurCarte.tailleMax);
+      final sig = SignalCarte.depuisJson(
+          'j1',
+          SignalCarte(
+                  id: 'j1', nom: 'Brom', x: 0.3, y: 0.4, date: DateTime(2026))
+              .versJson());
+      expect((sig.nom, sig.x, sig.y), ('Brom', 0.3, 0.4));
+      const pion = PionCarte(id: 'x', nom: 'Loup', personnage: false);
+      expect(pion.versJson().containsKey('preparee'), isFalse);
+      expect(
+        PionCarte.depuisJson(
+                'x',
+                const PionCarte(
+                        id: 'x', nom: 'Loup', personnage: false, preparee: true)
+                    .versJson())
+            .deplace(0.1, 0.1)
+            .preparee,
+        isTrue,
+      );
+    });
+
+    test('services : marqueurs et préparées au MJ, signaux pour tous',
+        () async {
+      final p = await _partie();
+      final c = p.campagne;
+      final mj = ServiceCampagnesMemoire(p.base, 'mj');
+      final j1 = ServiceCampagnesMemoire(p.base, 'j1');
+      await mj.ajouterCarte(c,
+          nom: 'Port', image: _imageCarte, largeur: 40, hauteur: 30);
+      var carte = (await mj.ecouterCartes(c).first).single;
+      await mj.placerMarqueur(
+          c, carte, const MarqueurCarte(id: '', type: TypeMarqueur.fumee));
+      expect(p.base.marqueurs[c.id]![carte.id]!.length, 1);
+      await expectLater(
+        j1.placerMarqueur(
+            c, carte, const MarqueurCarte(id: '', type: TypeMarqueur.feu)),
+        throwsA(isA<ErreurCampagne>()),
+      );
+      // Carte pas encore diffusée : le PJ ne peut ni la voir ni y pointer.
+      final signal = SignalCarte(
+          id: 'j1', nom: 'Brom', x: 0.5, y: 0.5, date: DateTime(2026, 12, 4));
+      await expectLater(
+          j1.pointer(c, carte, signal), throwsA(isA<ErreurCampagne>()));
+      await mj.modifierCarte(c, carte.copie(diffusee: true));
+      carte = (await mj.ecouterCartes(c).first).single;
+      await j1.pointer(c, carte, signal);
+      expect((await mj.ecouterSignaux(c, carte).first).single.nom, 'Brom');
+      expect((await j1.ecouterMarqueurs(c, carte).first).length, 1);
+      // Préparées : le MJ seul.
+      await expectLater(
+        j1.preparerCreature(c, const CreatureSeance(id: '', nom: 'Loup')),
+        throwsA(isA<ErreurCampagne>()),
+      );
+      final id = await mj.preparerCreature(c,
+          CreatureSeance(id: '', nom: 'Loup', cachee: true, carte: carte.id));
+      expect((await mj.ecouterPreparees(c).first).single.carte, carte.id);
+      expect(await j1.ecouterPreparees(c).first, isEmpty);
+      // Carte supprimée : ses marqueurs, signaux et préparées aussi.
+      await mj.supprimerCarte(c, carte);
+      expect(p.base.preparees[c.id], isNot(contains(id)));
+      expect(p.base.marqueurs[c.id]?[carte.id], isNull);
+    });
+
+    test(
+        'export puis import d\'une campagne : cartes, brouillard, '
+        'marqueurs, préparées, notes ; sans les joueurs', () async {
+      final p = await _partie();
+      final c = p.campagne;
+      final mj = ServiceCampagnesMemoire(p.base, 'mj');
+      await mj.ecrireRecap(c.id, 1, 'La brume se lève.');
+      await mj.ajouterCarte(c,
+          nom: 'Crypte', image: _imageCarte, largeur: 40, hauteur: 30);
+      var carte = (await mj.ecouterCartes(c).first).single;
+      await mj.modifierCarte(
+          c, carte.copie(diffusee: true, colonnes: 8, brouillard: {3, 4}));
+      carte = (await mj.ecouterCartes(c).first).single;
+      await mj.placerMarqueur(c, carte,
+          const MarqueurCarte(id: '', type: TypeMarqueur.piege, taille: 3));
+      final goule = await mj.preparerCreature(
+          c,
+          CreatureSeance(
+              id: '', nom: 'Goule', pv: 12, cachee: true, carte: carte.id));
+      await mj.placerPion(
+          c,
+          carte,
+          PionCarte(id: goule, nom: 'Goule', personnage: false, preparee: true)
+              .deplace(0.3, 0.6));
+      // Pion d'un personnage : pas repris.
+      await mj.placerPion(
+          c, carte, const PionCarte(id: 'j1', nom: 'brom', personnage: true));
+      final texte = await EchangeCampagne.exporter(mj, c);
+      expect(EchangeCampagne.estCampagne(texte), isTrue);
+      expect(EchangeCampagne.estCampagne('{"nom": "Brom"}'), isFalse);
+      expect(EchangeCampagne.nomFichier(c, DateTime(2026, 12, 4)),
+          'campagne_valfroid_20261204.json');
+      // Un autre MJ l'importe : nouvelle campagne, sans joueurs.
+      final autre = ServiceCampagnesMemoire(p.base, 'mj2');
+      final n = await EchangeCampagne.importer(autre, texte, mjNom: 'Léa');
+      expect(n.id, isNot(c.id));
+      expect((n.nom, n.mj, n.joueurs.isEmpty), ('Valfroid', 'mj2', true));
+      expect((await autre.lirePrive(n.id)).script, 'Acte I');
+      expect((await autre.lireRecaps(n.id))[1], 'La brume se lève.');
+      final copie = (await autre.ecouterCartes(n).first).single;
+      expect(copie.id, isNot(carte.id));
+      expect((copie.nom, copie.colonnes, copie.diffusee), ('Crypte', 8, false));
+      expect(copie.brouillard, {3, 4});
+      expect(await autre.lireImageCarte(n, copie), _imageCarte);
+      expect((await autre.ecouterMarqueurs(n, copie).first).single.taille, 3);
+      final prep = (await autre.ecouterPreparees(n).first).single;
+      expect((prep.nom, prep.pv, prep.carte, prep.cachee),
+          ('Goule', 12, copie.id, true));
+      final pions = await autre.ecouterPions(n, copie).first;
+      expect(pions.map((x) => x.id), [prep.id]);
+      expect((pions.single.x, pions.single.y), (0.3, 0.6));
+      // Pas une campagne : refusée.
+      await expectLater(
+        EchangeCampagne.importer(autre, '{}', mjNom: 'Léa'),
+        throwsA(isA<ErreurCampagne>()),
+      );
+    });
+
+    test(
+        'séance du MJ : les préparées entrent dans la partie, cachées, '
+        'hors du combat jusqu\'à leur révélation', () async {
+      final p = await _partie();
+      final c = p.campagne;
+      final mj = ServiceCampagnesMemoire(p.base, 'mj');
+      await mj.ajouterCarte(c,
+          nom: 'Crypte', image: _imageCarte, largeur: 40, hauteur: 30);
+      final carte = (await mj.ecouterCartes(c).first).single;
+      final id = await mj.preparerCreature(
+        c,
+        CreatureSeance(
+            id: '',
+            nom: 'Goule',
+            initiative: 30,
+            cachee: true,
+            carte: carte.id),
+      );
+      final x = await controleur(p.base, c, 'mj');
+      await pumpEventQueue(times: 200);
+      final goule = x.s.creatures.singleWhere((g) => g.id == id);
+      expect(
+          (goule.cachee, goule.carte, goule.preparee), (true, carte.id, true));
+      expect(x.s.nomCarte(goule.carte), 'Crypte');
+      expect(p.base.preparees[c.id], isEmpty);
+      // Combat : elle n'y entre pas tant qu'elle est cachée.
+      expect(ordreCombat(x.s.joueurs, x.s.creatures), isNot(contains(id)));
+      await x.s.basculerMode();
+      await pumpEventQueue();
+      expect(x.s.etat.ordre, isNot(contains(id)));
+      // Révélée : elle prend sa place (initiative 30 : en tête).
+      await x.s.modifierCreature(goule.copie(cachee: false));
+      await pumpEventQueue();
+      expect(x.s.etat.ordre.first, id);
+      x.fermer();
+    });
   });
 
   test('contrôleur PJ : réaction proposée, équipement envoyé tout de suite',
@@ -4310,6 +4510,125 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets(
+        'carte (4/12/2026) : brouillard opaque pour les PJ, créatures '
+        'dessous cachées, marqueurs, endroit pointé 5 secondes',
+        (tester) async {
+      late CarteCampagne port;
+      final x = await ouvrir(
+        tester,
+        'j1',
+        taille: const Size(1800, 1000),
+        avant: (b, c) async {
+          final mj = ServiceCampagnesMemoire(b, 'mj');
+          for (final (id, cachee) in [('loup', false), ('rat', false)]) {
+            await mj.seance.ajouterCreature(
+                c, CreatureSeance(id: id, nom: id, cachee: cachee));
+          }
+          await mj.ajouterCarte(c,
+              nom: 'Port', image: _imageCarte, largeur: 40, hauteur: 30);
+          port = (await mj.ecouterCartes(c).first).last;
+          // Le loup (à droite) est sous le brouillard, pas le rat.
+          final loup = GrilleCarte(port).caseDe(0.7, 0.5);
+          await mj.modifierCarte(
+              c, port.copie(diffusee: true, brouillard: {loup}));
+          port = (await mj.ecouterCartes(c).first).last;
+          for (final id in ['rat', 'loup']) {
+            await mj.placerPion(
+              c,
+              port,
+              PionCarte(id: id, nom: id, personnage: false)
+                  .deplace(id == 'rat' ? 0.2 : 0.7, 0.5),
+            );
+          }
+          await mj.placerMarqueur(c, port,
+              const MarqueurCarte(id: '', type: TypeMarqueur.feu, x: 0.3));
+        },
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(Key('carte-plan-${port.id}')));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pion-rat')), findsOneWidget);
+      expect(find.byKey(const Key('pion-loup')), findsNothing);
+      final brouillard = tester
+          .widget<CustomPaint>(find.byKey(const Key('brouillard-carte')))
+          .painter! as PeintreBrouillard;
+      expect(brouillard.opaque, isTrue);
+      final marqueur = x.base.marqueurs[x.campagne.id]![port.id]!.values.single;
+      expect(find.byKey(Key('marqueur-${marqueur.id}')), findsOneWidget);
+      // Pas de réglages pour un PJ.
+      expect(find.byKey(const Key('reglages-carte')), findsNothing);
+      // Appui long : l'endroit est montré à tous, avec le nom du personnage.
+      await tester.longPress(find.byKey(const Key('zone-carte')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('signal-j1')), findsOneWidget);
+      expect(x.base.signaux[x.campagne.id]![port.id]!['j1']!.nom, 'brom');
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('signal-j1')), findsNothing);
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'carte (4/12/2026) : réglages du MJ à côté de la carte, '
+        'brouillard et marqueurs', (tester) async {
+      late CarteCampagne port;
+      final x = await ouvrir(
+        tester,
+        'mj',
+        taille: const Size(1800, 2000),
+        avant: (b, c) async {
+          final mj = ServiceCampagnesMemoire(b, 'mj');
+          await mj.ajouterCarte(c,
+              nom: 'Port', image: _imageCarte, largeur: 40, hauteur: 30);
+          port = (await mj.ecouterCartes(c).first).last;
+        },
+      );
+      CarteCampagne enLigne() => x.base.cartes[x.campagne.id]![port.id]!.carte;
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(Key('carte-plan-${port.id}')));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('reglages-carte')));
+      // Écran large : le panneau est à côté de la carte, pas par-dessus.
+      expect(find.byKey(const Key('panneau-reglages')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('panneau-reglages'))).dx,
+        greaterThanOrEqualTo(
+            tester.getTopRight(find.byKey(Key('vue-carte-${port.id}'))).dx),
+      );
+      // Tout couvrir, puis tout découvrir.
+      await tap(tester, find.byKey(const Key('brouillard-tout')));
+      expect(enLigne().brouillard.length, GrilleCarte(port).total);
+      // Le MJ voit dessous (brouillard voilé).
+      expect(
+        (tester
+                .widget<CustomPaint>(find.byKey(const Key('brouillard-carte')))
+                .painter! as PeintreBrouillard)
+            .opaque,
+        isFalse,
+      );
+      await tap(tester, find.byKey(const Key('brouillard-rien')));
+      expect(enLigne().brouillard, isEmpty);
+      // Pinceau : toucher une case la cache.
+      await tap(tester, find.byKey(const Key('brouillard-pinceau')));
+      await tester.tapAt(tester.getCenter(find.byKey(const Key('zone-carte'))));
+      await tester.pumpAndSettle();
+      expect(enLigne().brouillard.length, 1);
+      // Marqueur : posé au centre.
+      await tap(tester, find.byKey(const Key('ajouter-marqueur-fumee')));
+      expect(x.base.marqueurs[x.campagne.id]![port.id]!.length, 1);
+      expect(find.byKey(const Key('panneau-preparees')), findsOneWidget);
+      await tap(tester, find.byKey(const Key('fermer-reglages')));
+      expect(find.byKey(const Key('panneau-reglages')), findsNothing);
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('MJ : grille d\'échelle de la carte, réglée à droite',
         (tester) async {
       final x = await ouvrir(
@@ -4370,13 +4689,13 @@ void main() {
           .painter! as PeintreGrille;
       expect((decale.decalageX, decale.decalageY), (40, 75));
       // Panneau fermé : grille cachée aux PJ, donc plus affichée.
-      await tap(tester, find.byKey(const Key('reglages-carte')));
+      await tap(tester, find.byKey(const Key('fermer-reglages')));
       expect(find.byKey(const Key('grille-carte')), findsNothing);
       // Visible des PJ : affichée, panneau fermé ou non.
       await tap(tester, find.byKey(const Key('reglages-carte')));
       await tap(tester, find.byKey(const Key('grille-affichee')));
       expect(enLigne().grille, isTrue);
-      await tap(tester, find.byKey(const Key('reglages-carte')));
+      await tap(tester, find.byKey(const Key('fermer-reglages')));
       expect(find.byKey(const Key('grille-carte')), findsOneWidget);
       expect(find.text('Grille : 30 cases'), findsOneWidget);
       await tester.pump(const Duration(seconds: 16));

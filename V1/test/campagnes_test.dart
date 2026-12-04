@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:odyssee_vagabonds/data/campagnes.dart';
+import 'package:odyssee_vagabonds/data/echange_campagne.dart';
 import 'package:odyssee_vagabonds/data/compte.dart';
 import 'package:odyssee_vagabonds/data/personnage_repository.dart';
 import 'package:odyssee_vagabonds/data/referentiel.dart';
@@ -531,6 +532,36 @@ void main() {
       );
       await tap(tester, find.byKey(const Key('envoyer-demande')));
       expect(base.membres[c.id]!['j1']!.personnageNom, 'Brom');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      x.campagnes.dispose();
+    });
+
+    testWidgets('MJ : importe une campagne exportée (4/12/2026)',
+        (tester) async {
+      final base = BaseCampagnesMemoire(Random(6));
+      final mj = ServiceCampagnesMemoire(base, 'mj');
+      final c = await mj.creer(
+        nom: 'Valfroid',
+        mjNom: 'Ben',
+        prive: const PriveCampagne(script: 'Acte I'),
+      );
+      final texte = await EchangeCampagne.exporter(mj, c);
+      final x =
+          await ouvrir(tester, base, const Utilisateur(uid: 'lea', nom: 'Léa'));
+      await tap(tester, find.byKey(const Key('campagnes-mj')));
+      // Pas une campagne : message clair.
+      lireFichierCampagne = () async => '{"nom": "Brom"}';
+      await tap(tester, find.byKey(const Key('importer-campagne')));
+      expect(find.textContaining('pas une campagne'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      lireFichierCampagne = () async => texte;
+      addTearDown(() => lireFichierCampagne = () async => null);
+      await tap(tester, find.byKey(const Key('importer-campagne')));
+      final importee = base.campagnes.values.singleWhere((k) => k.mj == 'lea');
+      expect((importee.nom, importee.mjNom), ('Valfroid', 'Léa'));
+      expect(find.textContaining('importée'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       x.campagnes.dispose();

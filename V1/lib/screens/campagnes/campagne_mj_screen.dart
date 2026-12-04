@@ -1,6 +1,11 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/echange_campagne.dart';
 import '../../models/campagne.dart';
 import '../../widgets/consultation.dart';
 import 'cartes_campagne.dart';
@@ -528,6 +533,38 @@ class _OngletParametresState extends State<_OngletParametres> {
     if (mounted) _message(context, erreur ?? 'Paramètres enregistrés.');
   }
 
+  /// Export de la campagne dans un fichier (4/12/2026).
+  Future<void> _exporter() async {
+    final c = widget.campagne;
+    final messager = ScaffoldMessenger.of(context);
+    String? texte;
+    final erreur = await widget.contexte.campagnes
+        .agir((s) async => texte = await EchangeCampagne.exporter(s, c));
+    if (erreur != null || texte == null) {
+      messager.showSnackBar(
+          SnackBar(content: Text(erreur ?? 'Export impossible.')));
+      return;
+    }
+    final nom = EchangeCampagne.nomFichier(c, DateTime.now());
+    try {
+      final chemin = await FilePicker.platform.saveFile(
+        dialogTitle: 'Exporter la campagne',
+        fileName: nom,
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        bytes: utf8.encode(texte!),
+      );
+      if (kIsWeb || chemin != null) {
+        messager.showSnackBar(SnackBar(
+          content: Text('Campagne exportée : ${kIsWeb ? nom : chemin}'),
+        ));
+      }
+    } catch (e) {
+      messager.showSnackBar(SnackBar(
+          content: Text('Impossible d\'enregistrer le fichier ($e).')));
+    }
+  }
+
   Future<void> _supprimer() async {
     final c = widget.campagne;
     final ok = await _confirmer(
@@ -586,6 +623,16 @@ class _OngletParametresState extends State<_OngletParametres> {
           ),
           const SizedBox(height: 32),
           const Divider(),
+          // Export (4/12/2026) : sauvegarde, ou copie pour un autre MJ.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('exporter-campagne'),
+              onPressed: _exporter,
+              icon: const Icon(Icons.file_download_outlined),
+              label: const Text('Exporter la campagne (fichier)'),
+            ),
+          ),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(

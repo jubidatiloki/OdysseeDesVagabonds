@@ -116,6 +116,14 @@ class SeanceController extends ChangeNotifier {
       _envois = v;
       _traiterEnvois();
     });
+    // MJ (4/12/2026) : créatures préparées sur les cartes, mises dans la
+    // partie (cachées aux PJ) dès que la séance est ouverte.
+    if (c.estMj(uid)) {
+      suivre(s.ecouterPreparees(c), (v) {
+        _preparees = v;
+        unawaited(_accueillirPreparees());
+      });
+    }
     suivre(s.ecouterMembres(c.id), (v) {
       _membres = v;
       _recus.add('membres');
@@ -176,6 +184,51 @@ class SeanceController extends ChangeNotifier {
   /// encore chargés).
   List<MessageSeance>? _anciens;
   bool get anciensMessagesCharges => _anciens != null;
+
+  /// MJ : créatures préparées sur les cartes, pas encore dans la partie.
+  List<CreatureSeance> _preparees = const [];
+  final Set<String> _prepareesEnCours = {};
+
+  /// MJ (4/12/2026) : les créatures préparées entrent dans la partie,
+  /// cachées aux PJ, avec le lien vers leur carte (même id : leur pion déjà
+  /// posé suit la créature).
+  Future<void> _accueillirPreparees() async {
+    if (!estMj || !_recus.contains('creatures')) return;
+    // Après la réception en cours : les flux suivent alors les changements.
+    await Future<void>.delayed(Duration.zero);
+    if (_ferme) return;
+    for (final p in _preparees) {
+      if (!_prepareesEnCours.add(p.id)) continue;
+      await _agir((s, c) async {
+        if (!_creatures.any((x) => x.id == p.id)) {
+          await s.ajouterCreature(
+            c,
+            CreatureSeance.depuisDocuments(
+              p.id,
+              {
+                ...p.versPublic(c.parametres),
+                'nom': nomNumerote(p.nom, _creatures.map((x) => x.nom)),
+                'cachee': true,
+              },
+              {
+                ...p.versMj(),
+                'nom': nomNumerote(p.nom, _creatures.map((x) => x.nom)),
+              },
+            ),
+          );
+        }
+        await _service?.retirerPreparee(c, p.id);
+      });
+    }
+  }
+
+  /// Nom d'une carte de la campagne (créatures préparées).
+  String nomCarte(String id) {
+    for (final p in _plans) {
+      if (p.id == id) return p.nom;
+    }
+    return 'Carte supprimée';
+  }
 
   /// Messages reçus déjà lus, par conversation (uid du joueur).
   final Map<String, int> _lus = {};
@@ -1308,6 +1361,7 @@ class SeanceController extends ChangeNotifier {
     _creaturesFlux = s.seance.ecouterCreatures(c).listen((v) {
       _creatures = v;
       _recus.add('creatures');
+      unawaited(_accueillirPreparees());
       _completerCa();
       unawaited(_synchroniserCompagnons());
       notifyListeners();
@@ -2226,7 +2280,14 @@ class SeanceController extends ChangeNotifier {
   }
 
   Future<String?> modifierCreature(CreatureSeance creature) =>
-      _agir((s, c) => s.modifierCreature(c, creature));
+      _agir((s, c) async {
+        final avant = _creatures.where((x) => x.id == creature.id).firstOrNull;
+        await s.modifierCreature(c, creature);
+        // Créature préparée révélée (4/12/2026) : entre dans le combat.
+        if ((avant?.preparee ?? false) && !creature.preparee) {
+          await _reordonner(s, c);
+        }
+      });
 
   /// MJ : retire une créature de la partie (et de l'ordre). Invocation
   /// temporaire : sa disparition est notée dans les logs, avec [raison].

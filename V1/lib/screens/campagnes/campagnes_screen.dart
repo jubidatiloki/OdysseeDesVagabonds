@@ -1,4 +1,9 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import '../../data/echange_campagne.dart';
 
 import '../../data/referentiel.dart';
 import '../../models/campagne.dart';
@@ -274,7 +279,19 @@ class CampagnesMjScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = contexte.campagnes;
     return Scaffold(
-      appBar: AppBar(title: const Text('Maître du jeu')),
+      appBar: AppBar(
+        title: const Text('Maître du jeu'),
+        actions: [
+          // Import (4/12/2026) : une campagne exportée devient une nouvelle
+          // campagne, sans joueurs.
+          IconButton(
+            key: const Key('importer-campagne'),
+            tooltip: 'Importer une campagne (fichier)',
+            onPressed: () => importerCampagne(context, contexte),
+            icon: const Icon(Icons.file_upload_outlined),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('nouvelle-campagne'),
         onPressed: () => Navigator.of(context).push(MaterialPageRoute(
@@ -424,4 +441,52 @@ class _TuileCampagne extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Lecture d'un fichier choisi (remplaçable dans les tests).
+Future<String?> Function() lireFichierCampagne = () async {
+  final r = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: const ['json'],
+    withData: true,
+  );
+  final octets = r?.files.singleOrNull?.bytes;
+  return octets == null ? null : utf8.decode(octets);
+};
+
+/// MJ (4/12/2026) : importe une campagne exportée, comme une nouvelle
+/// campagne dont il est le MJ.
+Future<void> importerCampagne(
+  BuildContext context,
+  ContexteCampagnes contexte,
+) async {
+  final messager = ScaffoldMessenger.of(context);
+  String? texte;
+  try {
+    texte = await lireFichierCampagne();
+  } catch (e) {
+    messager.showSnackBar(
+        SnackBar(content: Text('Impossible d\'ouvrir le fichier ($e).')));
+    return;
+  }
+  if (texte == null) return;
+  if (!EchangeCampagne.estCampagne(texte)) {
+    messager.showSnackBar(const SnackBar(
+        content: Text('Ce fichier n\'est pas une campagne exportée.')));
+    return;
+  }
+  final u = contexte.campagnes.compte.utilisateur;
+  Campagne? nouvelle;
+  final erreur = await contexte.campagnes.agir((s) async {
+    nouvelle = await EchangeCampagne.importer(
+      s,
+      texte!,
+      mjNom: u?.nom ?? u?.email?.split('@').first ?? 'MJ',
+    );
+  });
+  messager.showSnackBar(SnackBar(
+    content: Text(erreur ??
+        'Campagne « ${nouvelle?.nom} » importée : invite tes joueurs avec '
+            'son code.'),
+  ));
 }

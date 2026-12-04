@@ -278,6 +278,7 @@ class ServiceSeanceMemoire implements ServiceSeance {
       allie: creature.allie,
       neutre: creature.neutre,
       toursRestants: creature.toursRestants,
+      carte: creature.carte,
     );
     base.signaler();
   }

@@ -325,7 +325,10 @@ class ListeCartes extends StatelessWidget {
           lignes: [
             'Allié · joué par le MJ',
             ...etats(c.id),
-            if (s.estMj && c.cachee) 'Carte cachée aux PJ',
+            if (s.estMj && c.preparee)
+              'Préparée · carte « ${s.nomCarte(c.carte)} »'
+            else if (s.estMj && c.cachee)
+              'Carte cachée aux PJ',
           ],
           onTap: () => _choisir(c.id),
           onRetirer: s.estMj
@@ -364,7 +367,9 @@ class ListeCartes extends StatelessWidget {
             if (c.neutre) 'Neutre',
             if (c.pv == null) c.etat.libelle,
             ...etats(c.id),
-            if (s.estMj && c.cachee)
+            if (s.estMj && c.preparee)
+              'Préparée · carte « ${s.nomCarte(c.carte)} »'
+            else if (s.estMj && c.cachee)
               'Carte cachée aux PJ'
             else if (s.estMj && c.nomCache)
               'Nom caché aux PJ',
@@ -393,20 +398,26 @@ class ListeCartes extends StatelessWidget {
         if (e.joueur case final m?)
           ...joueur(m)
         else if (e.creature case final c?)
-          c.duCotePj ? allie(c) : creature(c),
+          if (!c.preparee) c.duCotePj ? allie(c) : creature(c),
     ];
     final personnages = [
       for (final m in s.joueursOrdonnes) ...joueur(m),
       for (final c in s.creaturesOrdonnees)
-        if (c.allie && !c.estAUnJoueur) allie(c),
+        if (c.allie && !c.estAUnJoueur && !c.preparee) allie(c),
     ];
     final neutres = [
       for (final c in s.creaturesOrdonnees)
-        if (c.neutre) creature(c),
+        if (c.neutre && !c.preparee) creature(c),
     ];
     final ennemis = [
       for (final c in s.creaturesOrdonnees)
-        if (c.ennemie) creature(c),
+        if (c.ennemie && !c.preparee) creature(c),
+    ];
+    // MJ (4/12/2026) : créatures préparées sur une carte, encore cachées.
+    final preparees = [
+      if (s.estMj)
+        for (final c in s.creaturesOrdonnees)
+          if (c.preparee) c.duCotePj ? allie(c) : creature(c),
     ];
     final liste = ListView(
       key: const Key('liste-cartes'),
@@ -502,6 +513,17 @@ class ListeCartes extends StatelessWidget {
             ),
           if (!replie('partie-creatures')) ...ennemis,
         ],
+        if (preparees.isNotEmpty)
+          _TitrePartie(
+            cle: 'partie-preparees',
+            icone: Icons.inventory_2_outlined,
+            titre: 'Préparées',
+            separe: true,
+            nombre: preparees.length,
+            replie: replie('partie-preparees'),
+            onTap: basculer('partie-preparees'),
+          ),
+        if (!replie('partie-preparees')) ...preparees,
         // Butins, dans leur groupe (27/11/2026).
         if (s.butins.isNotEmpty)
           _TitrePartie(

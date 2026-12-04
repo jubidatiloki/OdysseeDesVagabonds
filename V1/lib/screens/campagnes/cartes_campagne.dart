@@ -4,15 +4,19 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../data/campagnes.dart';
 import '../../data/image_carte.dart';
 import '../../models/bonus_seance.dart';
 import '../../models/campagne.dart';
 import '../../models/carte_campagne.dart';
+import '../../models/creature.dart';
+import '../../models/seance.dart';
 import '../../state/seance_controller.dart';
 import '../../theme.dart';
 import '../../widgets/cadre_classe.dart';
 import '../../widgets/infos_creature.dart';
 import '../../widgets/consultation.dart';
+import '../bestiaire_screen.dart';
 import 'campagnes_screen.dart';
 
 /// Fichier choisi par le MJ : nom et contenu.
@@ -414,12 +418,28 @@ class _VueCarteState extends State<VueCarte> {
   late Future<Uint8List> _image = _lire();
   late Stream<List<PionCarte>>? _pions = _ecouterPions();
 
+  /// Marqueurs, signaux et créatures préparées (4/12/2026), suivis en
+  /// direct.
+  final List<StreamSubscription<void>> _abonnements = [];
+  List<MarqueurCarte> _marqueurs = const [];
+  List<SignalCarte> _signaux = const [];
+  List<CreatureSeance> _preparees = const [];
+
+  /// Signaux : date du dernier vu de chacun, et fin de son affichage.
+  final Map<String, DateTime> _signauxVus = {};
+  final Map<String, Timer> _signauxAffiches = {};
+  var _premiersSignaux = true;
+
   /// Zone de l'image : sert à convertir la position du doigt (zoom compris).
   final _zone = GlobalKey();
 
   /// Pion en cours de déplacement : sa position provisoire.
   String? _deplace;
   Offset _position = Offset.zero;
+
+  /// MJ : marqueur en cours de déplacement.
+  String? _marqueurDeplace;
+  Offset _positionMarqueur = Offset.zero;
 
   /// Grille d'échelle (22/11/2026) : réglage en cours, montré tout de suite
   /// (enregistré en fin de glissement du curseur).
@@ -429,28 +449,136 @@ class _VueCarteState extends State<VueCarte> {
   late int _decalageX = widget.carte.decalageX;
   late int _decalageY = widget.carte.decalageY;
 
-  /// MJ : panneau de réglage de la grille ouvert.
+  /// Brouillard de guerre (4/12/2026) : cases cachées aux PJ ; MJ : pinceau
+  /// actif, et ce que fait le glissement en cours (cacher ou montrer).
+  late Set<int> _brouillard = {...widget.carte.brouillard};
+  var _pinceau = false;
+  bool? _pinceauCache;
+
+  /// MJ : panneau des réglages ouvert, à côté de la carte.
   var _reglages = false;
+
+  /// Largeur du panneau des réglages ; à côté de la carte à partir de
+  /// [_largeurCote] (sinon par-dessus).
+  static const double _largeurPanneau = 300;
+  static const double _largeurCote = 760;
 
   bool get _estMj => _campagne.estMj(widget.contexte.campagnes.uid ?? '');
 
-  Future<void> _enregistrerGrille() async {
-    final s = widget.contexte.campagnes.serviceActuel;
+  ServiceCampagnes? get _service => widget.contexte.campagnes.serviceActuel;
+
+  @override
+  void initState() {
+    super.initState();
+    _suivre();
+  }
+
+  @override
+  void dispose() {
+    for (final t in _signauxAffiches.values) {
+      t.cancel();
+    }
+    for (final a in _abonnements) {
+      a.cancel();
+    }
+    super.dispose();
+  }
+
+  void _suivre() {
+    for (final a in _abonnements) {
+      a.cancel();
+    }
+    _abonnements.clear();
+    final s = _service;
     if (s == null) return;
-    await _agir(() => s.modifierCarte(
+    _abonnements
+      ..add(s.ecouterMarqueurs(widget.campagne, widget.carte).listen((v) {
+        if (mounted) setState(() => _marqueurs = v);
+      }, onError: (Object _) {}))
+      ..add(s
+          .ecouterSignaux(widget.campagne, widget.carte)
+          .listen(_recevoirSignaux, onError: (Object _) {}));
+    if (_estMj) {
+      _abonnements.add(s.ecouterPreparees(widget.campagne).listen((v) {
+        if (mounted) setState(() => _preparees = v);
+      }, onError: (Object _) {}));
+    }
+  }
+
+  /// Un signal nouveau (ou déplacé) s'affiche [SignalCarte.duree] ; à
+  /// l'ouverture de la carte, seuls les signaux tout récents.
+  void _recevoirSignaux(List<SignalCarte> liste) {
+    if (!mounted) return;
+    final maintenant = DateTime.now();
+    for (final s in liste) {
+      final avant = _signauxVus[s.id];
+      _signauxVus[s.id] = s.date;
+      if (avant == s.date) continue;
+      if (avant == null &&
+          _premiersSignaux &&
+          maintenant.difference(s.date).abs() > SignalCarte.duree) {
+        continue;
+      }
+      _signauxAffiches[s.id]?.cancel();
+      _signauxAffiches[s.id] = Timer(SignalCarte.duree, () {
+        if (mounted) setState(() => _signauxAffiches.remove(s.id));
+      });
+    }
+    _premiersSignaux = false;
+    setState(() => _signaux = liste);
+  }
+
+  /// Nom montré avec un signal : le personnage du joueur, ou « MJ ».
+  String get _monNom {
+    if (_estMj) return 'MJ';
+    final uid = widget.contexte.campagnes.uid ?? '';
+    for (final m in widget.seance?.joueurs ?? const <MembreCampagne>[]) {
+      if (m.uid == uid) return m.personnageNom;
+    }
+    final u = widget.contexte.campagnes.compte.utilisateur;
+    return u?.nom ?? u?.email?.split('@').first ?? 'Joueur';
+  }
+
+  /// Pointe un endroit de la carte (appui long, ou clic droit).
+  Future<void> _pointer(Offset global) async {
+    final r = _relative(global);
+    final s = _service;
+    if (r == null || s == null) return;
+    await _agir(() => s.pointer(
           widget.campagne,
-          widget.carte.copie(
-            grille: _grille,
-            colonnes: _colonnes,
-            epaisseur: _epaisseur,
-            decalageX: _decalageX,
-            decalageY: _decalageY,
+          widget.carte,
+          SignalCarte(
+            id: widget.contexte.campagnes.uid ?? '',
+            nom: _monNom,
+            x: r.dx,
+            y: r.dy,
+            date: DateTime.now(),
           ),
         ));
   }
 
+  /// Carte telle que réglée en ce moment (grille, brouillard).
+  CarteCampagne get _carteReglee => widget.carte.copie(
+        grille: _grille,
+        colonnes: _colonnes,
+        epaisseur: _epaisseur,
+        decalageX: _decalageX,
+        decalageY: _decalageY,
+        brouillard: _brouillard,
+      );
+
+  GrilleCarte get _cases => GrilleCarte(_carteReglee);
+
+  Future<void> _enregistrerGrille() async {
+    final s = _service;
+    if (s == null) return;
+    // Autre nombre de cases : le brouillard ne correspond plus.
+    if (_colonnes != widget.carte.colonnes) setState(() => _brouillard = {});
+    await _agir(() => s.modifierCarte(widget.campagne, _carteReglee));
+  }
+
   Future<Uint8List> _lire() {
-    final s = widget.contexte.campagnes.serviceActuel;
+    final s = _service;
     if (s == null) {
       return Future.error(const ErreurCampagne('Connecte-toi.'));
     }
@@ -458,8 +586,7 @@ class _VueCarteState extends State<VueCarte> {
   }
 
   Stream<List<PionCarte>>? _ecouterPions() =>
-      widget.contexte.campagnes.serviceActuel
-          ?.ecouterPions(widget.campagne, widget.carte);
+      _service?.ecouterPions(widget.campagne, widget.carte);
 
   @override
   void didUpdateWidget(VueCarte ancien) {
@@ -468,7 +595,16 @@ class _VueCarteState extends State<VueCarte> {
         ancien.carte.octets != widget.carte.octets) {
       _image = _lire();
     }
-    if (ancien.carte.id != widget.carte.id) _pions = _ecouterPions();
+    if (ancien.carte.id != widget.carte.id) {
+      _pions = _ecouterPions();
+      _signauxVus.clear();
+      for (final t in _signauxAffiches.values) {
+        t.cancel();
+      }
+      _signauxAffiches.clear();
+      _premiersSignaux = true;
+      _suivre();
+    }
     // Grille changée ailleurs (autre appareil, autre carte).
     if (ancien.carte.id != widget.carte.id ||
         ancien.carte.grille != widget.carte.grille ||
@@ -482,7 +618,16 @@ class _VueCarteState extends State<VueCarte> {
       _decalageX = widget.carte.decalageX;
       _decalageY = widget.carte.decalageY;
     }
+    // Brouillard changé ailleurs (pas pendant un coup de pinceau).
+    if (_pinceauCache == null &&
+        (ancien.carte.id != widget.carte.id ||
+            !_memesCases(ancien.carte.brouillard, widget.carte.brouillard))) {
+      _brouillard = {...widget.carte.brouillard};
+    }
   }
+
+  static bool _memesCases(Set<int> a, Set<int> b) =>
+      a.length == b.length && a.containsAll(b);
 
   /// Campagne à jour (permissions changées pendant la séance).
   Campagne get _campagne =>
@@ -584,12 +729,10 @@ class _VueCarteState extends State<VueCarte> {
             Row(
               children: [
                 Expanded(
-                  child: Text('Grille', style: theme.textTheme.titleSmall),
-                ),
-                IconButton(
-                  tooltip: 'Fermer',
-                  onPressed: () => setState(() => _reglages = false),
-                  icon: const Icon(Icons.close),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text('Grille', style: theme.textTheme.titleSmall),
+                  ),
                 ),
               ],
             ),
@@ -856,6 +999,428 @@ class _VueCarteState extends State<VueCarte> {
     );
   }
 
+  /// MJ (4/12/2026) : brouillard de guerre, peint case par case.
+  Widget _panneauBrouillard(BuildContext context) {
+    final theme = Theme.of(context);
+    final total = _cases.total;
+    return Card(
+      key: const Key('panneau-brouillard'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Brouillard de guerre', style: theme.textTheme.titleSmall),
+            SwitchListTile(
+              key: const Key('brouillard-pinceau'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Pinceau'),
+              subtitle: const Text('Touche ou glisse sur les cases pour les '
+                  'cacher aux PJ (ou les montrer)'),
+              value: _pinceau,
+              onChanged: (v) => setState(() => _pinceau = v),
+            ),
+            Text(
+              '${_brouillard.length} case${_brouillard.length > 1 ? 's' : ''}'
+              ' cachée${_brouillard.length > 1 ? 's' : ''} aux PJ',
+              key: const Key('brouillard-nombre'),
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                OutlinedButton(
+                  key: const Key('brouillard-tout'),
+                  onPressed: () =>
+                      _changerBrouillard({for (var i = 0; i < total; i++) i}),
+                  child: const Text('Tout couvrir'),
+                ),
+                OutlinedButton(
+                  key: const Key('brouillard-rien'),
+                  onPressed: () => _changerBrouillard({}),
+                  child: const Text('Tout découvrir'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _changerBrouillard(Set<int> cases) async {
+    setState(() => _brouillard = cases);
+    final s = _service;
+    if (s == null) return;
+    await _agir(() => s.modifierCarte(widget.campagne, _carteReglee));
+  }
+
+  /// Coup de pinceau sur une case : la première décide (cacher ou montrer).
+  void _peindre(Offset global, {bool debut = false}) {
+    final r = _relative(global);
+    if (r == null) return;
+    final i = _cases.caseDe(r.dx, r.dy);
+    if (debut || _pinceauCache == null) {
+      _pinceauCache = !_brouillard.contains(i);
+    }
+    final cacher = _pinceauCache!;
+    if (cacher == _brouillard.contains(i)) return;
+    setState(() => cacher ? _brouillard.add(i) : _brouillard.remove(i));
+  }
+
+  Future<void> _finPinceau() async {
+    _pinceauCache = null;
+    await _changerBrouillard({..._brouillard});
+  }
+
+  /// MJ (4/12/2026) : marqueurs à poser (fumée, feu…).
+  Widget _panneauMarqueurs(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      key: const Key('panneau-marqueurs'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Marqueurs', style: theme.textTheme.titleSmall),
+            Text(
+              'Posé au centre ; glisse-le à sa place, touche-le pour changer '
+              'sa taille ou le retirer.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final t in TypeMarqueur.values)
+                  ActionChip(
+                    key: Key('ajouter-marqueur-${t.name}'),
+                    avatar: Icon(styleMarqueur(t).icone,
+                        size: 18, color: styleMarqueur(t).couleur),
+                    label: Text(t.libelle),
+                    onPressed: () => _poserMarqueur(t),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _poserMarqueur(TypeMarqueur t) async {
+    final s = _service;
+    if (s == null) return;
+    await _agir(() => s.placerMarqueur(
+        widget.campagne, widget.carte, MarqueurCarte(id: '', type: t)));
+  }
+
+  Future<void> _menuMarqueur(MarqueurCarte m, Offset global) async {
+    final choix = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(global.dx, global.dy, global.dx, 0),
+      items: [
+        if (m.taille < MarqueurCarte.tailleMax)
+          PopupMenuItem(
+            key: const Key('agrandir-marqueur'),
+            value: 'plus',
+            child: Text('Agrandir (${m.taille + 1} cases)'),
+          ),
+        if (m.taille > 1)
+          PopupMenuItem(
+            key: const Key('reduire-marqueur'),
+            value: 'moins',
+            child: Text('Réduire (${m.taille - 1} case'
+                '${m.taille - 1 > 1 ? 's' : ''})'),
+          ),
+        PopupMenuItem(
+          key: const Key('retirer-marqueur'),
+          value: 'retirer',
+          child: Text('Retirer « ${m.type.libelle} »'),
+        ),
+      ],
+    );
+    final s = _service;
+    if (choix == null || s == null) return;
+    await _agir(() => switch (choix) {
+          'retirer' => s.retirerMarqueur(widget.campagne, widget.carte, m.id),
+          _ => s.placerMarqueur(
+              widget.campagne,
+              widget.carte,
+              m.copie(taille: m.taille + (choix == 'plus' ? 1 : -1)),
+            ),
+        });
+  }
+
+  Widget _marqueur(MarqueurCarte m, double diametre) {
+    final style = styleMarqueur(m.type);
+    final disque = Tooltip(
+      message: m.type.libelle,
+      child: Container(
+        key: Key('marqueur-${m.id}'),
+        width: diametre,
+        height: diametre,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: style.couleur.withValues(alpha: 0.4),
+          border: Border.all(
+            color: style.couleur.withValues(alpha: 0.9),
+            width: 2,
+          ),
+        ),
+        child: Icon(
+          style.icone,
+          size: (diametre * 0.45).clamp(10.0, 32.0),
+          color: Colors.white,
+          shadows: const [Shadow(blurRadius: 3)],
+        ),
+      ),
+    );
+    if (!_estMj) return IgnorePointer(child: disque);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (d) => _menuMarqueur(m, d.globalPosition),
+      onPanStart: (d) {
+        final r = _relative(d.globalPosition);
+        if (r != null) {
+          setState(() {
+            _marqueurDeplace = m.id;
+            _positionMarqueur = r;
+          });
+        }
+      },
+      onPanUpdate: (d) {
+        final r = _relative(d.globalPosition);
+        if (r != null) setState(() => _positionMarqueur = r);
+      },
+      onPanEnd: (_) async {
+        final pos = _positionMarqueur;
+        final s = _service;
+        if (s != null) {
+          await _agir(() => s.placerMarqueur(
+              widget.campagne, widget.carte, m.copie(x: pos.dx, y: pos.dy)));
+        }
+        if (mounted) setState(() => _marqueurDeplace = null);
+      },
+      child: disque,
+    );
+  }
+
+  /// Endroit pointé : un cercle qui apparaît, avec le nom.
+  Widget _signal(SignalCarte s) => IgnorePointer(
+        child: Column(
+          key: Key('signal-${s.id}'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                s.nom,
+                style: const TextStyle(color: Colors.white, fontSize: 11),
+              ),
+            ),
+            const SizedBox(height: 2),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.3, end: 1),
+              duration: const Duration(milliseconds: 500),
+              curve: Curves.easeOutBack,
+              builder: (context, v, _) => Transform.scale(
+                scale: v,
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: OdvCouleurs.or.withValues(alpha: 0.25),
+                    border: Border.all(color: OdvCouleurs.or, width: 3),
+                  ),
+                  child: const Icon(Icons.adjust, color: OdvCouleurs.or),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  /// MJ (4/12/2026) : créatures préparées sur cette carte, en attente
+  /// d'une séance.
+  Widget _panneauPreparees(BuildContext context) {
+    final theme = Theme.of(context);
+    final ici = [
+      for (final c in _preparees)
+        if (c.carte == widget.carte.id) c,
+    ];
+    return Card(
+      key: const Key('panneau-preparees'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Créatures préparées', style: theme.textTheme.titleSmall),
+            Text(
+              'Monstres et PNJ placés à l\'avance : pendant la séance, ils '
+              'sont cachés aux PJ, dans le groupe « Préparées ».',
+              style: theme.textTheme.bodySmall,
+            ),
+            for (final c in ici)
+              ListTile(
+                key: Key('preparee-${c.id}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(c.nom, overflow: TextOverflow.ellipsis),
+                trailing: IconButton(
+                  key: Key('retirer-preparee-${c.id}'),
+                  tooltip: 'Retirer',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _retirerPreparee(c),
+                ),
+              ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                key: const Key('preparer-creature'),
+                onPressed: _preparer,
+                icon: const Icon(Icons.add),
+                label: const Text('Préparer une créature'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Choisit une créature du bestiaire, la prépare sur cette carte et pose
+  /// son pion au centre.
+  Future<void> _preparer() async {
+    final creature = await Navigator.of(context).push<Creature>(
+      MaterialPageRoute(
+        builder: (contexte) => Scaffold(
+          appBar: AppBar(title: const Text('Préparer une créature')),
+          body: BestiaireScreen(
+            referentiel: widget.contexte.referentiel,
+            dansSeance: true,
+            action: (c) => Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                key: Key('preparer-${c.id}'),
+                onPressed: () => Navigator.of(contexte).pop(c),
+                icon: const Icon(Icons.add),
+                label: const Text('Préparer sur cette carte'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final s = _service;
+    if (creature == null || s == null || !mounted) return;
+    final nom = nomNumerote(creature.nom, [
+      ..._preparees.map((c) => c.nom),
+      ...?widget.seance?.creatures.map((c) => c.nom),
+    ]);
+    await _agir(() async {
+      final id = await s.preparerCreature(
+        widget.campagne,
+        CreatureSeance(
+          id: '',
+          nom: nom,
+          creatureId: creature.id,
+          famille: creature.famille,
+          description: creature.description,
+          initiative: creature.initiative ?? 0,
+          pv: creature.pv,
+          pvMax: creature.pv,
+          ca: creature.ca,
+          cachee: true,
+          carte: widget.carte.id,
+        ),
+      );
+      await s.placerPion(
+        widget.campagne,
+        widget.carte,
+        PionCarte(
+          id: id,
+          nom: nom,
+          personnage: false,
+          famille: creature.famille,
+          preparee: true,
+        ),
+      );
+    });
+  }
+
+  Future<void> _retirerPreparee(CreatureSeance c) async {
+    final s = _service;
+    if (s == null) return;
+    await _agir(() async {
+      await s.retirerPreparee(widget.campagne, c.id);
+      await s.retirerPion(
+        widget.campagne,
+        widget.carte,
+        PionCarte(id: c.id, nom: c.nom, personnage: false),
+      );
+    });
+  }
+
+  /// MJ : tous les réglages de la carte, sur le côté (4/12/2026).
+  Widget _panneauReglages(BuildContext context) => Material(
+        key: const Key('panneau-reglages'),
+        color: Theme.of(context).colorScheme.surface,
+        child: ListView(
+          padding: const EdgeInsets.all(8),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Réglages de la carte',
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('fermer-reglages'),
+                  tooltip: 'Fermer les réglages',
+                  onPressed: () => setState(() {
+                    _reglages = false;
+                    _pinceau = false;
+                  }),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            _panneauGrille(context),
+            _panneauBrouillard(context),
+            _panneauMarqueurs(context),
+            _panneauPreparees(context),
+          ],
+        ),
+      );
+
+  /// Pion visible de ce compte : un PJ ne voit pas les créatures sous le
+  /// brouillard, ni hors séance celles que le MJ a préparées.
+  bool _visible(PionCarte p, GrilleCarte cases) {
+    if (_estMj) return true;
+    if (p.preparee && widget.seance == null) return false;
+    if (p.personnage || p.allie) return true;
+    return !_brouillard.contains(cases.caseDe(p.x, p.y));
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<Uint8List>(
         future: _image,
@@ -876,127 +1441,307 @@ class _VueCarteState extends State<VueCarte> {
           if (octets == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          final c = widget.carte;
-          final ratio =
-              c.largeur > 0 && c.hauteur > 0 ? c.largeur / c.hauteur : 4 / 3;
           return StreamBuilder<List<PionCarte>>(
             stream: _pions,
-            builder: (context, flux) {
-              final pions = [
-                for (final p in flux.data ?? const <PionCarte>[])
-                  if (_aJour(p) case final q?) q,
-              ];
-              final peutAjouter =
-                  widget.seance?.pionsPossibles.isNotEmpty ?? false;
-              return Stack(
-                children: [
-                  Positioned.fill(
-                    child: InteractiveViewer(
-                      key: Key('vue-carte-${widget.carte.id}'),
-                      maxScale: 6,
-                      child: Center(
-                        child: AspectRatio(
-                          aspectRatio: ratio,
-                          child: LayoutBuilder(
-                            builder: (context, taille) => Stack(
-                              key: _zone,
-                              clipBehavior: Clip.none,
-                              children: [
-                                Positioned.fill(
-                                  child: Image.memory(
-                                    octets,
-                                    fit: BoxFit.fill,
-                                    gaplessPlayback: true,
-                                    errorBuilder: (_, __, ___) => const Center(
-                                        child: Text('Image illisible.')),
-                                  ),
-                                ),
-                                // Grille d'échelle, sous les pions.
-                                if (_grille || (_estMj && _reglages))
-                                  Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: CustomPaint(
-                                        key: const Key('grille-carte'),
-                                        painter: PeintreGrille(
-                                          _colonnes,
-                                          epaisseur: _epaisseur,
-                                          decalageX: _decalageX,
-                                          decalageY: _decalageY,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                for (final p in pions)
-                                  Positioned(
-                                    left: (_deplace == p.id
-                                            ? _position.dx
-                                            : p.x) *
-                                        taille.maxWidth,
-                                    top: (_deplace == p.id
-                                            ? _position.dy
-                                            : p.y) *
-                                        taille.maxHeight,
-                                    child: FractionalTranslation(
-                                      translation: const Offset(-0.5, -0.7),
-                                      child: _pion(p),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
+            builder: (context, flux) => LayoutBuilder(
+              builder: (context, contraintes) {
+                final vue = _vue(octets, flux.data ?? const []);
+                if (!(_estMj && _reglages)) return vue;
+                // Écran large : les réglages à côté de la carte.
+                if (contraintes.maxWidth >= _largeurCote) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: vue),
+                      const VerticalDivider(width: 1),
+                      SizedBox(
+                        width: _largeurPanneau,
+                        child: _panneauReglages(context),
                       ),
-                    ),
-                  ),
-                  // Boutons en haut à droite : pions, réglages du MJ.
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (peutAjouter)
-                          FilledButton.tonalIcon(
-                            key: const Key('ajouter-pion'),
-                            onPressed: () => _ajouter(pions),
-                            icon: const Icon(Icons.person_pin_circle_outlined),
-                            label: const Text('Pion'),
-                          ),
-                        if (_estMj) ...[
-                          const SizedBox(width: 6),
-                          IconButton.filledTonal(
-                            key: const Key('reglages-carte'),
-                            tooltip: 'Réglages de la carte (grille)',
-                            isSelected: _reglages,
-                            onPressed: () =>
-                                setState(() => _reglages = !_reglages),
-                            icon: const Icon(Icons.grid_on),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  // MJ : panneau de réglage de la grille, à droite.
-                  if (_estMj && _reglages)
+                    ],
+                  );
+                }
+                return Stack(
+                  children: [
+                    Positioned.fill(child: vue),
                     Positioned(
-                      top: 56,
-                      right: 8,
-                      width: 280,
-                      bottom: 8,
-                      // Défile si la carte est basse (26/11/2026 : 5 réglages).
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: SingleChildScrollView(
-                          child: _panneauGrille(context),
-                        ),
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      width: _largeurPanneau.clamp(
+                          0.0, contraintes.maxWidth * 0.9),
+                      child: Material(
+                        elevation: 6,
+                        child: _panneauReglages(context),
                       ),
                     ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           );
         },
       );
+
+  Widget _vue(Uint8List octets, List<PionCarte> poses) {
+    final c = widget.carte;
+    final ratio =
+        c.largeur > 0 && c.hauteur > 0 ? c.largeur / c.hauteur : 4 / 3;
+    final cases = _cases;
+    final pions = [
+      for (final p in poses)
+        if (_aJour(p) case final q? when _visible(q, cases)) q,
+    ];
+    final peutAjouter = widget.seance?.pionsPossibles.isNotEmpty ?? false;
+    final signaux = [
+      for (final s in _signaux)
+        if (_signauxAffiches.containsKey(s.id)) s,
+    ];
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: InteractiveViewer(
+            key: Key('vue-carte-${widget.carte.id}'),
+            maxScale: 6,
+            // Pinceau du brouillard : le doigt peint au lieu de déplacer.
+            panEnabled: !_pinceau,
+            scaleEnabled: !_pinceau,
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: ratio,
+                child: LayoutBuilder(
+                  builder: (context, taille) => GestureDetector(
+                    key: const Key('zone-carte'),
+                    behavior: HitTestBehavior.opaque,
+                    // Pointer un endroit (4/12/2026) : appui long, clic
+                    // droit.
+                    onLongPressStart:
+                        _pinceau ? null : (d) => _pointer(d.globalPosition),
+                    onSecondaryTapUp:
+                        _pinceau ? null : (d) => _pointer(d.globalPosition),
+                    onTapUp: _pinceau
+                        ? (d) {
+                            _peindre(d.globalPosition, debut: true);
+                            _finPinceau();
+                          }
+                        : null,
+                    onPanStart: _pinceau
+                        ? (d) => _peindre(d.globalPosition, debut: true)
+                        : null,
+                    onPanUpdate:
+                        _pinceau ? (d) => _peindre(d.globalPosition) : null,
+                    onPanEnd: _pinceau ? (_) => _finPinceau() : null,
+                    child: Stack(
+                      key: _zone,
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: Image.memory(
+                            octets,
+                            fit: BoxFit.fill,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, __, ___) =>
+                                const Center(child: Text('Image illisible.')),
+                          ),
+                        ),
+                        // Marqueurs, sous la grille et le brouillard.
+                        for (final m in _marqueurs)
+                          if (taille.maxWidth / _colonnes * m.taille
+                              case final d)
+                            Positioned(
+                              left: (_marqueurDeplace == m.id
+                                          ? _positionMarqueur.dx
+                                          : m.x) *
+                                      taille.maxWidth -
+                                  d / 2,
+                              top: (_marqueurDeplace == m.id
+                                          ? _positionMarqueur.dy
+                                          : m.y) *
+                                      taille.maxHeight -
+                                  d / 2,
+                              child: _marqueur(m, d),
+                            ),
+                        // Grille d'échelle, sous les pions.
+                        if (_grille || (_estMj && _reglages))
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: CustomPaint(
+                                key: const Key('grille-carte'),
+                                painter: PeintreGrille(
+                                  _colonnes,
+                                  epaisseur: _epaisseur,
+                                  decalageX: _decalageX,
+                                  decalageY: _decalageY,
+                                ),
+                              ),
+                            ),
+                          ),
+                        // Brouillard : opaque pour les PJ, voilé pour le MJ.
+                        if (_brouillard.isNotEmpty)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: CustomPaint(
+                                key: const Key('brouillard-carte'),
+                                painter: PeintreBrouillard(
+                                  {..._brouillard},
+                                  cases,
+                                  opaque: !_estMj,
+                                ),
+                              ),
+                            ),
+                          ),
+                        for (final p in pions)
+                          Positioned(
+                            left: (_deplace == p.id ? _position.dx : p.x) *
+                                taille.maxWidth,
+                            top: (_deplace == p.id ? _position.dy : p.y) *
+                                taille.maxHeight,
+                            child: FractionalTranslation(
+                              translation: const Offset(-0.5, -0.7),
+                              child: _pion(p),
+                            ),
+                          ),
+                        for (final s in signaux)
+                          Positioned(
+                            left: s.x * taille.maxWidth,
+                            top: s.y * taille.maxHeight,
+                            child: FractionalTranslation(
+                              translation: const Offset(-0.5, -0.75),
+                              child: _signal(s),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        // Boutons en haut à droite : pions, réglages du MJ.
+        Positioned(
+          top: 8,
+          right: 8,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (peutAjouter)
+                FilledButton.tonalIcon(
+                  key: const Key('ajouter-pion'),
+                  onPressed: () => _ajouter(pions),
+                  icon: const Icon(Icons.person_pin_circle_outlined),
+                  label: const Text('Pion'),
+                ),
+              if (_estMj && !_reglages) ...[
+                const SizedBox(width: 6),
+                IconButton.filledTonal(
+                  key: const Key('reglages-carte'),
+                  tooltip: 'Réglages de la carte',
+                  onPressed: () => setState(() => _reglages = true),
+                  icon: const Icon(Icons.tune),
+                ),
+              ],
+            ],
+          ),
+        ),
+        // Aide : pointer un endroit.
+        Positioned(
+          left: 8,
+          bottom: 8,
+          child: IgnorePointer(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                _pinceau
+                    ? 'Pinceau : touche ou glisse sur les cases'
+                    : 'Appui long ou clic droit : montrer un endroit',
+                key: const Key('aide-carte'),
+                style: const TextStyle(color: Colors.white, fontSize: 11),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Icône et couleur d'un marqueur de carte (4/12/2026).
+({IconData icone, Color couleur}) styleMarqueur(TypeMarqueur t) => switch (t) {
+      TypeMarqueur.fumee => (
+          icone: Icons.cloud,
+          couleur: const Color(0xFF9EA7AD)
+        ),
+      TypeMarqueur.feu => (
+          icone: Icons.local_fire_department,
+          couleur: const Color(0xFFE8642C)
+        ),
+      TypeMarqueur.glace => (
+          icone: Icons.ac_unit,
+          couleur: const Color(0xFF9AD8F0)
+        ),
+      TypeMarqueur.eau => (
+          icone: Icons.water_drop,
+          couleur: const Color(0xFF3A7BD5)
+        ),
+      TypeMarqueur.tenebres => (
+          icone: Icons.dark_mode,
+          couleur: const Color(0xFF1B1B24)
+        ),
+      TypeMarqueur.lumiere => (
+          icone: Icons.light_mode,
+          couleur: const Color(0xFFF5D76E)
+        ),
+      TypeMarqueur.poison => (
+          icone: Icons.science,
+          couleur: const Color(0xFF6BBF59)
+        ),
+      TypeMarqueur.magie => (
+          icone: Icons.auto_awesome,
+          couleur: const Color(0xFFB36BE0)
+        ),
+      TypeMarqueur.piege => (
+          icone: Icons.warning_amber_rounded,
+          couleur: OdvCouleurs.red
+        ),
+      TypeMarqueur.objectif => (icone: Icons.flag, couleur: OdvCouleurs.or),
+    };
+
+/// Brouillard de guerre (4/12/2026) : cases grises, pleines pour les PJ,
+/// voilées pour le MJ (il voit dessous).
+class PeintreBrouillard extends CustomPainter {
+  const PeintreBrouillard(this.cases, this.grille, {required this.opaque});
+
+  final Set<int> cases;
+  final GrilleCarte grille;
+  final bool opaque;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final peinture = Paint()
+      ..color = opaque
+          ? const Color(0xFF2E2E33)
+          : Colors.black.withValues(alpha: 0.45);
+    for (final i in cases) {
+      if (i < 0 || i >= grille.total) continue;
+      final r = grille.rectDe(i);
+      final rect = Rect.fromLTRB(
+        r.gauche * size.width,
+        r.haut * size.height,
+        r.droite * size.width,
+        r.bas * size.height,
+      );
+      // Cases pleines : un peu plus grandes, sans liseré entre elles.
+      canvas.drawRect(opaque ? rect.inflate(0.6) : rect, peinture);
+    }
+  }
+
+  @override
+  bool shouldRepaint(PeintreBrouillard ancien) => true;
 }
 
 /// Icône d'un pion (20/11/2026) : celle du personnage comme sur l'écran
