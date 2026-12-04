@@ -297,25 +297,33 @@ service cloud.firestore {
       }
 
       // Cartes de la campagne (16/11/2026) : le MJ les gère ; les joueurs
-      // ne lisent que celles qu'il diffuse. Nom et taille limités.
+      // ne lisent que celles qu'il diffuse à tous, ou qu'il ne montre qu'à
+      // eux (« visiblePour », 4/12/2026). Nom et taille limités.
       match /cartes/{carte} {
         allow read: if connecte()
-          && (mjDe(id) || membreDe(id) && resource.data.diffusee == true);
+          && (mjDe(id) || membreDe(id)
+            && (resource.data.diffusee == true
+              || soi() in resource.data.visiblePour));
         allow create, update: if connecte() && mjDe(id)
           && request.resource.data.nom is string
           && request.resource.data.nom.size() <= 80
           && request.resource.data.diffusee is bool
+          && request.resource.data.get('visiblePour', []) is list
+          && request.resource.data.get('visiblePour', []).size() <= 12
           && request.resource.data.morceaux is int
           && request.resource.data.morceaux <= 3;
         allow delete: if connecte() && mjDe(id);
 
+        // Carte montrée à ce compte : diffusée à tous, ou à lui (4/12/2026).
+        function carteVisible() {
+          let d = get(/databases/$(database)/documents/campagnes/$(id)/cartes/$(carte)).data;
+          return d.diffusee == true || soi() in d.get('visiblePour', []);
+        }
+
         // Image (JPEG réduit), en morceaux de moins de 1 Mo.
         match /morceaux/{morceau} {
           allow read: if connecte()
-            && (mjDe(id)
-              || membreDe(id)
-                && get(/databases/$(database)/documents/campagnes/$(id)/cartes/$(carte))
-                  .data.diffusee == true);
+            && (mjDe(id) || membreDe(id) && carteVisible());
           allow create: if connecte() && mjDe(id)
             && request.resource.data.donnees is bytes
             && request.resource.data.donnees.size() <= 950000;
@@ -324,11 +332,7 @@ service cloud.firestore {
 
         // Pions (20/11/2026) : le MJ, ou un PJ selon les permissions (son
         // pion : « pjGerentLeurPion », oui par défaut ; ceux des alliés :
-        // « pjGerentPionsAllies »), sur une carte diffusée.
-        function carteDiffusee() {
-          return get(/databases/$(database)/documents/campagnes/$(id)/cartes/$(carte))
-            .data.diffusee == true;
-        }
+        // « pjGerentPionsAllies »), sur une carte qui lui est montrée.
         function pionPermis(d) {
           return d.proprietaire == soi()
             ? get(/databases/$(database)/documents/campagnes/$(id))
@@ -343,16 +347,16 @@ service cloud.firestore {
         }
         match /pions/{pion} {
           allow read: if connecte()
-            && (mjDe(id) || membreDe(id) && carteDiffusee());
+            && (mjDe(id) || membreDe(id) && carteVisible());
           allow create: if connecte() && pionValide()
-            && (mjDe(id) || membreDe(id) && carteDiffusee()
+            && (mjDe(id) || membreDe(id) && carteVisible()
               && pionPermis(request.resource.data));
           allow update: if connecte() && pionValide()
-            && (mjDe(id) || membreDe(id) && carteDiffusee()
+            && (mjDe(id) || membreDe(id) && carteVisible()
               && pionPermis(resource.data)
               && pionPermis(request.resource.data));
           allow delete: if connecte()
-            && (mjDe(id) || membreDe(id) && carteDiffusee()
+            && (mjDe(id) || membreDe(id) && carteVisible()
               && pionPermis(resource.data));
         }
 
@@ -360,16 +364,16 @@ service cloud.firestore {
         // tous sur une carte diffusée.
         match /marqueurs/{marqueur} {
           allow read: if connecte()
-            && (mjDe(id) || membreDe(id) && carteDiffusee());
+            && (mjDe(id) || membreDe(id) && carteVisible());
           allow write: if connecte() && mjDe(id);
         }
 
         // Endroits pointés (4/12/2026) : un signal par compte.
         match /signaux/{compte} {
           allow read: if connecte()
-            && (mjDe(id) || membreDe(id) && carteDiffusee());
+            && (mjDe(id) || membreDe(id) && carteVisible());
           allow write: if connecte() && compte == soi()
-            && (mjDe(id) || membreDe(id) && carteDiffusee());
+            && (mjDe(id) || membreDe(id) && carteVisible());
           allow delete: if connecte() && mjDe(id);
         }
       }

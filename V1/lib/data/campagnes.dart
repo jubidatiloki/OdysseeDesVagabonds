@@ -570,7 +570,7 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
       if (!mj && !c.joueurs.contains(uid)) return const [];
       return [
         for (final x in (base.cartes[campagne.id] ?? const {}).values)
-          if (mj || x.carte.diffusee) x.carte,
+          if (mj || x.carte.visiblePar(uid)) x.carte,
       ]..sort((a, b) => a.ajouteeLe.compareTo(b.ajouteeLe));
     }
 
@@ -619,6 +619,7 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
       carte: x.carte.copie(
         nom: CarteCampagne.nomPropre(carte.nom),
         diffusee: carte.diffusee,
+        visiblePour: carte.visiblePour,
         grille: carte.grille,
         colonnes: carte.colonnes,
         epaisseur: carte.epaisseur,
@@ -649,21 +650,21 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
   ) async {
     final c = _lire(campagne.id);
     final x = base.cartes[campagne.id]?[carte.id];
-    final permis =
-        c.estMj(uid) || c.joueurs.contains(uid) && (x?.carte.diffusee ?? false);
+    final permis = c.estMj(uid) ||
+        c.joueurs.contains(uid) && (x?.carte.visiblePar(uid) ?? false);
     if (x == null || !permis) {
       throw const ErreurCampagne('Cette carte n\'est pas disponible.');
     }
     return x.image;
   }
 
-  /// MJ, ou membre si la carte est diffusée.
+  /// MJ, ou membre si la carte lui est montrée (à tous ou à lui).
   bool _litCarte(Campagne campagne, CarteCampagne carte) {
     final c = base.campagnes[campagne.id];
     if (c == null) return false;
     final x = base.cartes[campagne.id]?[carte.id];
     return c.estMj(uid) ||
-        c.joueurs.contains(uid) && (x?.carte.diffusee ?? false);
+        c.joueurs.contains(uid) && (x?.carte.visiblePar(uid) ?? false);
   }
 
   @override
@@ -795,4 +796,44 @@ class ServiceCampagnesMemoire implements ServiceCampagnes {
     base.preparees[campagne.id]?.remove(id);
     base.signaler();
   }
+}
+
+/// Réunit deux listes de cartes suivies en direct (4/12/2026 : cartes
+/// diffusées à tous + cartes montrées à ce PJ), sans doublon, par date.
+/// Rien n'est émis avant que les deux aient répondu.
+Stream<List<CarteCampagne>> fusionnerCartes(
+  Stream<List<CarteCampagne>> a,
+  Stream<List<CarteCampagne>> b,
+) {
+  List<CarteCampagne>? la;
+  List<CarteCampagne>? lb;
+  StreamSubscription<List<CarteCampagne>>? sa;
+  StreamSubscription<List<CarteCampagne>>? sb;
+  late final StreamController<List<CarteCampagne>> sortie;
+  void emettre() {
+    if (la == null || lb == null) return;
+    final parId = {
+      for (final c in [...la!, ...lb!]) c.id: c
+    };
+    sortie.add(parId.values.toList()
+      ..sort((x, y) => x.ajouteeLe.compareTo(y.ajouteeLe)));
+  }
+
+  sortie = StreamController<List<CarteCampagne>>(
+    onListen: () {
+      sa = a.listen((v) {
+        la = v;
+        emettre();
+      }, onError: sortie.addError);
+      sb = b.listen((v) {
+        lb = v;
+        emettre();
+      }, onError: sortie.addError);
+    },
+    onCancel: () async {
+      await sa?.cancel();
+      await sb?.cancel();
+    },
+  );
+  return sortie.stream;
 }

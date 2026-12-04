@@ -417,13 +417,25 @@ class FirestoreServiceCampagnes implements ServiceCampagnes {
 
   @override
   Stream<List<CarteCampagne>> ecouterCartes(Campagne campagne) {
-    // Les joueurs ne peuvent lire que les cartes diffusées (règles).
-    final Query<Map<String, dynamic>> requete = campagne.estMj(uid)
-        ? _cartes(campagne.id)
-        : _cartes(campagne.id).where('diffusee', isEqualTo: true);
-    return requete.snapshots().map((s) => [
+    List<CarteCampagne> lire(QuerySnapshot<Map<String, dynamic>> s) => [
           for (final d in s.docs) CarteCampagne.depuisJson(d.id, d.data()),
-        ]..sort((a, b) => a.ajouteeLe.compareTo(b.ajouteeLe)));
+        ];
+    if (campagne.estMj(uid)) {
+      return _cartes(campagne.id).snapshots().map(
+          (s) => lire(s)..sort((a, b) => a.ajouteeLe.compareTo(b.ajouteeLe)));
+    }
+    // Les joueurs ne lisent que les cartes diffusées à tous ou montrées à
+    // eux (règles, 4/12/2026) : deux requêtes, réunies.
+    return fusionnerCartes(
+      _cartes(campagne.id)
+          .where('diffusee', isEqualTo: true)
+          .snapshots()
+          .map(lire),
+      _cartes(campagne.id)
+          .where('visiblePour', arrayContains: uid)
+          .snapshots()
+          .map(lire),
+    );
   }
 
   @override
@@ -467,6 +479,8 @@ class FirestoreServiceCampagnes implements ServiceCampagnes {
       _cartes(campagne.id).doc(carte.id).update({
         'nom': CarteCampagne.nomPropre(carte.nom),
         'diffusee': carte.diffusee,
+        // Montrée à certains PJ seulement (4/12/2026).
+        'visiblePour': carte.visiblePour,
         'grille': carte.grille,
         'colonnes': carte.colonnes,
         'epaisseur': carte.epaisseur,

@@ -138,6 +138,7 @@ abstract final class EchangeCampagne {
           .firstWhere((k) => !avant.contains(k.id));
       final reglee = ajoutee.copie(
         diffusee: false,
+        visiblePour: const [],
         grille: ancienne.grille,
         colonnes: ancienne.colonnes,
         epaisseur: ancienne.epaisseur,

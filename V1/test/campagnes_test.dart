@@ -767,11 +767,23 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(find.byKey(Key('vue-carte-${carte.id}')), findsOneWidget);
-      // Grille réglée hors séance (22/11/2026).
-      await tap(find.byKey(const Key('reglages-carte')));
+      // Grille réglée hors séance (22/11/2026) ; réglages toujours affichés
+      // à droite de la carte (4/12/2026).
+      expect(find.byKey(const Key('reglages-carte')), findsNothing);
+      expect(find.byKey(const Key('fermer-reglages')), findsNothing);
       await tap(find.byKey(const Key('grille-affichee')));
       expect(base.cartes[c.id]!.values.single.carte.grille, isTrue);
       expect(find.byKey(const Key('grille-carte')), findsOneWidget);
+      // Écran étroit : les réglages s'ouvrent par-dessus, au bouton.
+      tester.view.physicalSize = const Size(500, 1000);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('panneau-reglages')), findsNothing);
+      await tap(find.byKey(const Key('reglages-carte')));
+      expect(find.byKey(const Key('panneau-reglages')), findsOneWidget);
+      await tap(find.byKey(const Key('fermer-reglages')));
+      expect(find.byKey(const Key('panneau-reglages')), findsNothing);
+      tester.view.physicalSize = const Size(1000, 1400);
+      await tester.pumpAndSettle();
       await tap(find.byTooltip('Back'));
       // Supprimer, après confirmation.
       await tap(find.byKey(Key('menu-carte-${carte.id}')));

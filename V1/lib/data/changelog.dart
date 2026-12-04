@@ -29,6 +29,27 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.90.0',
+    date: '04/12/2026',
+    changements: [
+      (
+        type: _a,
+        texte:
+            'Séance : le MJ peut montrer une carte à certains PJ seulement (« Visible uniquement par … »).',
+      ),
+      (
+        type: _m,
+        texte:
+            'Séance : les notes du PJ sont en bas du menu de gauche ; sa fiche ou la carte reste au centre.',
+      ),
+      (
+        type: _m,
+        texte:
+            'Cartes : les réglages du MJ restent affichés à droite de la carte (par-dessus sur petit écran).',
+      ),
+    ],
+  ),
+  (
     version: '0.89.0',
     date: '04/12/2026',
     changements: [

@@ -1074,6 +1074,99 @@ void main() {
     mj.fermer();
   });
 
+  group('carte montrée à certains PJ (4/12/2026)', () {
+    test('modèle : visible par, restreinte, JSON', () {
+      final c = CarteCampagne(
+        id: 'c',
+        nom: 'Port',
+        largeur: 40,
+        hauteur: 30,
+        octets: 10,
+        ajouteeLe: DateTime(2026),
+        visiblePour: const ['j1'],
+      );
+      expect((c.restreinte, c.visiblePar('j1'), c.visiblePar('j2')),
+          (true, true, false));
+      final relue = CarteCampagne.depuisJson('c', c.versJson());
+      expect(relue.visiblePour, ['j1']);
+      expect(c.copie(diffusee: true).restreinte, isFalse);
+      expect(c.copie(diffusee: true).visiblePar('j2'), isTrue);
+      expect(
+          c.copie(visiblePour: const []).versJson().containsKey('visiblePour'),
+          isFalse);
+    });
+
+    test('services et contrôleur : seuls les PJ choisis la voient', () async {
+      final p = await _partie();
+      final c = p.campagne;
+      final mjService = ServiceCampagnesMemoire(p.base, 'mj');
+      await mjService.ajouterCarte(c,
+          nom: 'Crypte', image: _imageCarte, largeur: 40, hauteur: 30);
+      final mj = await controleur(p.base, c, 'mj');
+      final j1 = await controleur(p.base, c, 'j1');
+      final j2 = await controleur(p.base, c, 'j2');
+      addTearDown(() {
+        mj.fermer();
+        j1.fermer();
+        j2.fermer();
+      });
+      final carte = mj.s.cartesDeLaListe.single;
+      expect(await mj.s.montrerCarteA(carte, ['j1', 'j2']), isNull);
+      await pumpEventQueue();
+      expect(mj.s.visibiliteCarte(mj.s.cartesDeLaListe.single),
+          'Visible uniquement par brom et aria');
+      expect(await mj.s.montrerCarteA(carte, ['j1']), isNull);
+      await pumpEventQueue();
+      expect(j1.s.cartesDeLaListe.map((x) => x.nom), ['Crypte']);
+      expect(j1.s.visibiliteCarte(j1.s.cartesDeLaListe.single),
+          'Visible uniquement par brom');
+      expect(j2.s.cartesDeLaListe, isEmpty);
+      // Image et pions : lus par j1 seulement.
+      final service2 = ServiceCampagnesMemoire(p.base, 'j2');
+      final enLigne = p.base.cartes[c.id]!.values.single.carte;
+      expect(
+          await ServiceCampagnesMemoire(p.base, 'j1')
+              .lireImageCarte(c, enLigne),
+          _imageCarte);
+      await expectLater(
+          service2.lireImageCarte(c, enLigne), throwsA(isA<ErreurCampagne>()));
+      // Diffusée à tous : plus de restriction.
+      expect(await mj.s.diffuserCarte(enLigne, true), isNull);
+      await pumpEventQueue();
+      expect(p.base.cartes[c.id]!.values.single.carte.visiblePour, isEmpty);
+      expect(j2.s.cartesDeLaListe, hasLength(1));
+      expect(mj.s.visibiliteCarte(mj.s.cartesDeLaListe.single), isNull);
+    });
+
+    test('fusion des deux listes suivies : sans doublon, par date', () async {
+      CarteCampagne carte(String id, int jour) => CarteCampagne(
+            id: id,
+            nom: id,
+            largeur: 1,
+            hauteur: 1,
+            octets: 1,
+            ajouteeLe: DateTime(2026, 1, jour),
+          );
+      final a = StreamController<List<CarteCampagne>>();
+      final b = StreamController<List<CarteCampagne>>();
+      final recu = <List<String>>[];
+      final abonnement = fusionnerCartes(a.stream, b.stream)
+          .listen((l) => recu.add([for (final c in l) c.id]));
+      a.add([carte('y', 3), carte('x', 1)]);
+      await pumpEventQueue();
+      expect(recu, isEmpty);
+      b.add([carte('x', 1), carte('z', 2)]);
+      await pumpEventQueue();
+      expect(recu.last, ['x', 'z', 'y']);
+      b.add(const []);
+      await pumpEventQueue();
+      expect(recu.last, ['x', 'y']);
+      await abonnement.cancel();
+      await a.close();
+      await b.close();
+    });
+  });
+
   group('cartes : brouillard, marqueurs, signaux, préparées (4/12/2026)', () {
     final port = CarteCampagne(
       id: 'p',
@@ -2077,8 +2170,9 @@ void main() {
       expect(find.byKey(const Key('creature-etat')), findsOneWidget);
       expect(find.byKey(const Key('retirer-b')), findsNothing);
 
-      // Notes personnelles de la séance.
-      await tap(tester, find.byKey(const Key('carte-notes')));
+      // Notes personnelles de la séance : en bas du menu de gauche, ouvertes
+      // (4/12/2026) ; le centre garde ce qui y était.
+      expect(find.byKey(const Key('texte-seance')), findsOneWidget);
       await tester.enterText(
           find.byKey(const Key('texte-seance')), 'Se méfier du maire');
       await tap(tester, find.byKey(const Key('enregistrer-texte-seance')));
@@ -2626,8 +2720,16 @@ void main() {
       await tester.enterText(find.byKey(const Key('recherche-actions')), 'hym');
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('resultats-recherche')), findsOneWidget);
-      expect(find.textContaining('Hymne'), findsOneWidget);
-      expect(find.textContaining('Bénir'), findsNothing);
+      // Dans le panneau (la fiche au centre a aussi ses compétences).
+      final resultats = find.byKey(const Key('resultats-recherche'));
+      expect(
+          find.descendant(
+              of: resultats, matching: find.textContaining('Hymne')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: resultats, matching: find.textContaining('Bénir')),
+          findsNothing);
       // Étoile : en favori.
       await tap(tester, find.byKey(const Key('etoile-trouve-competence-1')));
       final enregistre = tester
@@ -3860,7 +3962,11 @@ void main() {
         'Moulinet (2 PE)',
       );
       await tap(tester, find.byKey(const Key('detail-competences')));
-      expect(find.text('Frappe tout autour.'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byType(Dialog),
+              matching: find.text('Frappe tout autour.')),
+          findsOneWidget);
       await tester.tap(find.text('Fermer'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 16));
@@ -4034,7 +4140,9 @@ void main() {
       for (var i = 0;
           i < 30 &&
               find
-                  .textContaining('en montagne')
+                  .descendant(
+                      of: find.byKey(const Key('panneau-des')),
+                      matching: find.textContaining('en montagne'))
                   .hitTestable()
                   .evaluate()
                   .isEmpty;
@@ -4043,7 +4151,13 @@ void main() {
             find.byKey(const Key('panneau-des')), const Offset(0, -80));
         await tester.pumpAndSettle();
       }
-      await tap(tester, find.textContaining('en montagne').first);
+      await tap(
+          tester,
+          find
+              .descendant(
+                  of: find.byKey(const Key('panneau-des')),
+                  matching: find.textContaining('en montagne'))
+              .first);
       await tapDes(tester, 'test-seance-FOR');
       expect(partie.jets.last.detail, contains('+2 (Chanceux)'));
       // Le jet de séance est dans l'historique du personnage.
@@ -4506,6 +4620,37 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, find.byKey(const Key('menu-plan-visible')));
       expect(diffusee(), isTrue);
+      // Visible par certains PJ (4/12/2026) : cases à cocher.
+      await tester.longPress(find.byKey(Key('carte-plan-${carte.id}')));
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('menu-plan-certains')));
+      await tap(tester, find.byKey(const Key('voir-carte-j2')));
+      await tap(tester, find.byKey(const Key('valider-voir-carte')));
+      final enLigne = x.base.cartes[x.campagne.id]![carte.id]!.carte;
+      expect(enLigne.diffusee, isFalse);
+      expect(enLigne.visiblePour, ['j2']);
+      expect(find.text('Visible uniquement par aria'), findsOneWidget);
+      expect(find.text('Cachée aux PJ'), findsNothing);
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets("PJ : voit la carte que le MJ ne montre qu'à lui (4/12/2026)",
+        (tester) async {
+      await ouvrir(
+        tester,
+        'j1',
+        taille: const Size(1800, 1000),
+        avant: (b, c) async {
+          final mj = ServiceCampagnesMemoire(b, 'mj');
+          await mj.ajouterCarte(c,
+              nom: 'Port', image: _imageCarte, largeur: 40, hauteur: 30);
+          final carte = (await mj.ecouterCartes(c).first).single;
+          await mj.modifierCarte(c, carte.copie(visiblePour: const ['j1']));
+        },
+      );
+      expect(find.text('Port'), findsOneWidget);
+      expect(find.text('Visible uniquement par brom'), findsOneWidget);
       await tester.pump(const Duration(seconds: 16));
       await tester.pumpAndSettle();
     });
@@ -4593,8 +4738,9 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       });
       await tester.pumpAndSettle();
-      await tap(tester, find.byKey(const Key('reglages-carte')));
-      // Écran large : le panneau est à côté de la carte, pas par-dessus.
+      // Écran large : le panneau est toujours à côté de la carte, sans
+      // bouton pour l'ouvrir ni le fermer (4/12/2026).
+      expect(find.byKey(const Key('reglages-carte')), findsNothing);
       expect(find.byKey(const Key('panneau-reglages')), findsOneWidget);
       expect(
         tester.getTopLeft(find.byKey(const Key('panneau-reglages'))).dx,
@@ -4623,8 +4769,7 @@ void main() {
       await tap(tester, find.byKey(const Key('ajouter-marqueur-fumee')));
       expect(x.base.marqueurs[x.campagne.id]![port.id]!.length, 1);
       expect(find.byKey(const Key('panneau-preparees')), findsOneWidget);
-      await tap(tester, find.byKey(const Key('fermer-reglages')));
-      expect(find.byKey(const Key('panneau-reglages')), findsNothing);
+      expect(find.byKey(const Key('fermer-reglages')), findsNothing);
       await tester.pump(const Duration(seconds: 16));
       await tester.pumpAndSettle();
     });
@@ -4646,11 +4791,10 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       });
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('grille-carte')), findsNothing);
-      await tap(tester, find.byKey(const Key('reglages-carte')));
+      // Réglages toujours affichés à droite (4/12/2026).
       expect(find.byKey(const Key('panneau-grille')), findsOneWidget);
-      // Cachée aux PJ, mais réglable (22/11/2026) : le MJ la voit pendant
-      // le réglage.
+      // Cachée aux PJ, mais réglable (22/11/2026) : le MJ la voit tant que
+      // les réglages sont affichés.
       expect(enLigne().grille, isFalse);
       expect(find.byKey(const Key('grille-carte')), findsOneWidget);
       // Curseur : plus de cases (enregistré en fin de glissement).
@@ -4688,14 +4832,9 @@ void main() {
           .widget<CustomPaint>(find.byKey(const Key('grille-carte')))
           .painter! as PeintreGrille;
       expect((decale.decalageX, decale.decalageY), (40, 75));
-      // Panneau fermé : grille cachée aux PJ, donc plus affichée.
-      await tap(tester, find.byKey(const Key('fermer-reglages')));
-      expect(find.byKey(const Key('grille-carte')), findsNothing);
-      // Visible des PJ : affichée, panneau fermé ou non.
-      await tap(tester, find.byKey(const Key('reglages-carte')));
+      // Visible des PJ.
       await tap(tester, find.byKey(const Key('grille-affichee')));
       expect(enLigne().grille, isTrue);
-      await tap(tester, find.byKey(const Key('fermer-reglages')));
       expect(find.byKey(const Key('grille-carte')), findsOneWidget);
       expect(find.text('Grille : 30 cases'), findsOneWidget);
       await tester.pump(const Duration(seconds: 16));

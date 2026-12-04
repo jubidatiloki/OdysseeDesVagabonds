@@ -46,7 +46,8 @@ class SeanceController extends ChangeNotifier {
     final c = campagne;
     final s = _service;
     if (c == null || s == null) return;
-    _carte = c.estMj(uid) ? kCarteScript : kCarteNotes;
+    // Joueur (4/12/2026) : sa fiche au centre, ses notes à gauche.
+    _carte = c.estMj(uid) ? kCarteScript : uid;
     // Joueur : envoi automatique de sa fiche pendant la séance (1/12/2026).
     if (!c.estMj(uid)) {
       _synchroForcee = true;
@@ -109,7 +110,7 @@ class SeanceController extends ChangeNotifier {
       // Carte retirée aux PJ alors qu'elle était affichée.
       if (_carte.startsWith(kPrefixePlan) &&
           !cartesDeLaListe.any((p) => '$kPrefixePlan${p.id}' == _carte)) {
-        _carte = estMj ? kCarteScript : kCarteNotes;
+        _carte = estMj ? kCarteScript : uid;
       }
     });
     suivre(seance.ecouterEnvois(c), (v) {
@@ -331,11 +332,27 @@ class SeanceController extends ChangeNotifier {
         ];
 
   /// Cartes de la campagne diffusées aux PJ (16/11/2026), dans la liste
-  /// de gauche de tous ; l'image n'est lue qu'à l'ouverture.
+  /// de gauche de tous ; l'image n'est lue qu'à l'ouverture. Pour un PJ :
+  /// aussi celles que le MJ ne montre qu'à lui et à d'autres (4/12/2026).
   List<CarteCampagne> get cartesDiffusees => [
         for (final p in _plans)
-          if (p.diffusee) p,
+          if (estMj ? p.diffusee : p.visiblePar(uid)) p,
       ];
+
+  /// « Visible uniquement par Brice et Brigitte » (4/12/2026) : carte
+  /// montrée à certains PJ seulement ; null sinon.
+  String? visibiliteCarte(CarteCampagne p) {
+    if (!p.restreinte) return null;
+    final noms = [
+      for (final m in joueurs)
+        if (p.visiblePour.contains(m.uid)) m.personnageNom,
+    ];
+    if (noms.isEmpty) return 'Visible uniquement par des PJ partis';
+    final liste = noms.length == 1
+        ? noms.single
+        : '${noms.sublist(0, noms.length - 1).join(', ')} et ${noms.last}';
+    return 'Visible uniquement par $liste';
+  }
 
   /// Cartes de la liste de gauche (22/11/2026) : toutes pour le MJ (celles
   /// cachées aux PJ sont signalées ; appui long pour les diffuser), les
@@ -346,8 +363,18 @@ class SeanceController extends ChangeNotifier {
   Future<String?> diffuserCarte(CarteCampagne carte, bool oui) {
     final c = campagne;
     if (c == null) return Future.value('Cette campagne n\'existe plus.');
-    return campagnes
-        .agir((s) => s.modifierCarte(c, carte.copie(diffusee: oui)));
+    return campagnes.agir((s) =>
+        s.modifierCarte(c, carte.copie(diffusee: oui, visiblePour: const [])));
+  }
+
+  /// MJ (4/12/2026) : montre une carte à certains PJ seulement ; personne :
+  /// cachée à tous.
+  Future<String?> montrerCarteA(CarteCampagne carte, List<String> comptes) {
+    final c = campagne;
+    if (c == null) return Future.value('Cette campagne n\'existe plus.');
+    final liste = comptes.toSet().take(CarteCampagne.visiblePourMax).toList();
+    return campagnes.agir((s) =>
+        s.modifierCarte(c, carte.copie(diffusee: false, visiblePour: liste)));
   }
 
   /// MJ : montre ou cache la carte d'un butin aux PJ.

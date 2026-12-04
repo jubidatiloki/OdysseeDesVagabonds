@@ -18,7 +18,21 @@ class CarteCampagne {
     this.decalageX = 0,
     this.decalageY = 0,
     this.brouillard = const {},
+    this.visiblePour = const [],
   });
+
+  /// Montrée seulement à certains PJ (4/12/2026) : leurs comptes, quand la
+  /// carte n'est pas [diffusee] à tous.
+  final List<String> visiblePour;
+
+  /// Montrée à quelques PJ seulement.
+  bool get restreinte => !diffusee && visiblePour.isNotEmpty;
+
+  /// Visible de ce PJ : diffusée à tous, ou montrée à lui.
+  bool visiblePar(String uid) => diffusee || visiblePour.contains(uid);
+
+  /// Nombre maximum de PJ à qui la montrer.
+  static const int visiblePourMax = 12;
 
   /// Brouillard de guerre (4/12/2026) : cases de la grille ([GrilleCarte])
   /// cachées aux PJ. Effacé quand le nombre de cases change.
@@ -78,6 +92,7 @@ class CarteCampagne {
     int? decalageX,
     int? decalageY,
     Set<int>? brouillard,
+    List<String>? visiblePour,
   }) {
     final cols = (colonnes ?? this.colonnes).clamp(colonnesMin, colonnesMax);
     return CarteCampagne(
@@ -97,6 +112,7 @@ class CarteCampagne {
       // Autre nombre de cases : les anciennes ne correspondent plus.
       brouillard:
           brouillard ?? (cols != this.colonnes ? const {} : this.brouillard),
+      visiblePour: visiblePour ?? this.visiblePour,
     );
   }
 
@@ -114,6 +130,7 @@ class CarteCampagne {
         'decalageX': decalageX,
         'decalageY': decalageY,
         if (brouillard.isNotEmpty) 'brouillard': (brouillard.toList()..sort()),
+        if (visiblePour.isNotEmpty) 'visiblePour': visiblePour,
       };
 
   factory CarteCampagne.depuisJson(String id, Map<String, dynamic> j) =>
@@ -125,6 +142,10 @@ class CarteCampagne {
         octets: (j['octets'] as num?)?.toInt() ?? 0,
         morceaux: (j['morceaux'] as num?)?.toInt() ?? 1,
         diffusee: j['diffusee'] as bool? ?? false,
+        visiblePour: [
+          for (final u in j['visiblePour'] as List? ?? const [])
+            if (u is String) u,
+        ],
         ajouteeLe: DateTime.tryParse(j['ajouteeLe'] as String? ?? '') ??
             DateTime(2026),
         grille: j['grille'] as bool? ?? false,

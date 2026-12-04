@@ -71,36 +71,95 @@ class ListeCartes extends StatelessWidget {
   }
 
   /// MJ (22/11/2026) : appui long (ou clic droit) sur une carte de la
-  /// campagne : la montrer ou la cacher aux PJ.
+  /// campagne : la montrer à tous, à certains PJ (4/12/2026) ou la cacher.
   Future<void> _menuPlan(
     BuildContext context,
     CarteCampagne p,
     Offset pos,
   ) async {
-    final r = await showMenu<bool>(
+    final r = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
       items: [
         CheckedPopupMenuItem(
           key: const Key('menu-plan-visible'),
-          value: true,
+          value: 'tous',
           checked: p.diffusee,
           child: const Text('Visible des PJ'),
         ),
         CheckedPopupMenuItem(
+          key: const Key('menu-plan-certains'),
+          value: 'certains',
+          checked: p.restreinte,
+          enabled: seance.joueurs.isNotEmpty,
+          child: const Text('Visible par certains PJ…'),
+        ),
+        CheckedPopupMenuItem(
           key: const Key('menu-plan-cachee'),
-          value: false,
-          checked: !p.diffusee,
+          value: 'cachee',
+          checked: !p.diffusee && !p.restreinte,
           child: const Text('Cachée aux PJ'),
         ),
       ],
     );
-    if (r == null || r == p.diffusee) return;
-    final erreur = await seance.diffuserCarte(p, r);
+    if (r == null || !context.mounted) return;
+    final String? erreur;
+    if (r == 'certains') {
+      final choix = await _choisirPj(context, p);
+      if (choix == null) return;
+      erreur = await seance.montrerCarteA(p, choix);
+    } else {
+      final oui = r == 'tous';
+      if (oui == p.diffusee && !p.restreinte) return;
+      erreur = await seance.diffuserCarte(p, oui);
+    }
     if (erreur != null && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(erreur)));
     }
+  }
+
+  /// MJ (4/12/2026) : les PJ à qui montrer une carte (cases à cocher).
+  Future<List<String>?> _choisirPj(BuildContext context, CarteCampagne p) {
+    final choisis = {...p.visiblePour};
+    return showDialog<List<String>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text('Montrer « ${p.nom} » à…'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final m in seance.joueurs)
+                  CheckboxListTile(
+                    key: Key('voir-carte-${m.uid}'),
+                    value: choisis.contains(m.uid),
+                    title:
+                        Text(m.personnageNom, overflow: TextOverflow.ellipsis),
+                    onChanged: (v) => setState(() =>
+                        v == true ? choisis.add(m.uid) : choisis.remove(m.uid)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              key: const Key('valider-voir-carte'),
+              onPressed: () => Navigator.pop(context, [
+                for (final m in seance.joueurs)
+                  if (choisis.contains(m.uid)) m.uid,
+              ]),
+              child: const Text('Valider'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// MJ (21/11/2026) : clic droit (ou appui long) sur une créature :
@@ -447,14 +506,20 @@ class ListeCartes extends StatelessWidget {
             _Carte(
               cle: 'carte-plan-${p.id}',
               selectionnee: s.carte == '$kPrefixePlan${p.id}',
-              // MJ : carte cachée aux PJ, icône barrée (22/11/2026).
-              icone: p.diffusee
-                  ? Icons.map_outlined
-                  : Icons.visibility_off_outlined,
-              couleurIcone: p.diffusee ? OdvCouleurs.or : null,
+              // MJ : carte cachée aux PJ, icône barrée (22/11/2026) ;
+              // montrée à certains PJ, icône de groupe (4/12/2026).
+              icone: p.restreinte
+                  ? Icons.group_outlined
+                  : p.diffusee
+                      ? Icons.map_outlined
+                      : Icons.visibility_off_outlined,
+              couleurIcone: p.diffusee || p.restreinte ? OdvCouleurs.or : null,
               titre: p.nom,
               lignes: [
-                if (s.estMj && !p.diffusee) 'Cachée aux PJ',
+                if (s.visibiliteCarte(p) case final v?)
+                  v
+                else if (s.estMj && !p.diffusee)
+                  'Cachée aux PJ',
                 if (p.grille) 'Grille : ${p.colonnes} cases',
               ],
               onTap: () => _choisir('$kPrefixePlan${p.id}'),
@@ -573,22 +638,14 @@ class ListeCartes extends StatelessWidget {
       ],
     );
     if (s.estMj) return liste;
-    // Joueur (4/12/2026) : ses notes en bas à gauche, toujours visibles.
+    // Joueur (4/12/2026) : ses notes en bas du menu de gauche, à écrire
+    // sur place ; le centre garde sa fiche ou la carte.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: liste),
         const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: _Carte(
-            cle: 'carte-notes',
-            selectionnee: s.carte == kCarteNotes,
-            icone: Icons.edit_note,
-            titre: 'Mes notes de séance',
-            onTap: () => _choisir(kCarteNotes),
-          ),
-        ),
+        _NotesPj(seance: s),
       ],
     );
   }
@@ -889,7 +946,8 @@ class DetailCarte extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = seance;
-    final id = s.carte;
+    // Joueur : ses notes sont dans le menu de gauche ; au centre, sa fiche.
+    final id = s.carte == kCarteNotes && !s.estMj ? s.uid : s.carte;
     if (id == kCarteScript || id == kCarteNotes) {
       return _EditeurSeance(key: ValueKey(id), seance: s);
     }
@@ -1185,11 +1243,66 @@ class _Ca extends StatelessWidget {
   }
 }
 
-/// Script (MJ) ou notes de séance (PJ), enregistrés au bouton.
-class _EditeurSeance extends StatefulWidget {
-  const _EditeurSeance({super.key, required this.seance});
+/// Notes de séance du joueur, en bas du menu de gauche (4/12/2026) :
+/// repliables, ouvertes au départ.
+class _NotesPj extends StatefulWidget {
+  const _NotesPj({required this.seance});
 
   final SeanceController seance;
+
+  @override
+  State<_NotesPj> createState() => _NotesPjState();
+}
+
+class _NotesPjState extends State<_NotesPj> {
+  var _ouvertes = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hauteur = MediaQuery.sizeOf(context).height;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          key: const Key('carte-notes'),
+          onTap: () => setState(() => _ouvertes = !_ouvertes),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            child: Row(
+              children: [
+                const Icon(Icons.edit_note, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Mes notes de séance',
+                    overflow: TextOverflow.ellipsis,
+                    style: styleAmbiance(theme.textTheme.titleSmall),
+                  ),
+                ),
+                Icon(_ouvertes ? Icons.expand_more : Icons.expand_less),
+              ],
+            ),
+          ),
+        ),
+        if (_ouvertes)
+          SizedBox(
+            height: (hauteur * 0.32).clamp(160.0, 320.0),
+            child: _EditeurSeance(seance: widget.seance, compact: true),
+          ),
+      ],
+    );
+  }
+}
+
+/// Script (MJ) ou notes de séance (PJ), enregistrés au bouton ; [compact] :
+/// dans le menu de gauche, sans titre.
+class _EditeurSeance extends StatefulWidget {
+  const _EditeurSeance({super.key, required this.seance, this.compact = false});
+
+  final SeanceController seance;
+  final bool compact;
 
   @override
   State<_EditeurSeance> createState() => _EditeurSeanceState();
@@ -1216,9 +1329,54 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
     super.dispose();
   }
 
+  Future<void> _enregistrer() async {
+    final messager = ScaffoldMessenger.of(context);
+    final texte = _texte.text;
+    final erreur = await widget.seance.enregistrerTexte(texte);
+    if (erreur == null) _enregistre = texte;
+    messager.showSnackBar(
+      SnackBar(content: Text(erreur ?? 'Enregistré.')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final mj = widget.seance.estMj;
+    if (widget.compact) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('texte-seance'),
+                controller: _texte,
+                expands: true,
+                maxLines: null,
+                textAlignVertical: TextAlignVertical.top,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'Visibles par toi seul, pour cette séance.',
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonalIcon(
+                key: const Key('enregistrer-texte-seance'),
+                onPressed: _enregistrer,
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('Enregistrer'),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -1245,15 +1403,7 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
             key: const Key('enregistrer-texte-seance'),
-            onPressed: () async {
-              final messager = ScaffoldMessenger.of(context);
-              final texte = _texte.text;
-              final erreur = await widget.seance.enregistrerTexte(texte);
-              if (erreur == null) _enregistre = texte;
-              messager.showSnackBar(
-                SnackBar(content: Text(erreur ?? 'Enregistré.')),
-              );
-            },
+            onPressed: _enregistrer,
             icon: const Icon(Icons.save_outlined),
             label: const Text('Enregistrer'),
           ),

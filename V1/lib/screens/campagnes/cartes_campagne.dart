@@ -157,8 +157,8 @@ class _GestionCartesState extends State<GestionCartes> {
   }
 
   Future<void> _diffuser(CarteCampagne c, bool oui) async {
-    final erreur = await widget.contexte.campagnes
-        .agir((s) => s.modifierCarte(widget.campagne, c.copie(diffusee: oui)));
+    final erreur = await widget.contexte.campagnes.agir((s) => s.modifierCarte(
+        widget.campagne, c.copie(diffusee: oui, visiblePour: const [])));
     if (erreur != null && mounted) _message(erreur);
   }
 
@@ -455,13 +455,20 @@ class _VueCarteState extends State<VueCarte> {
   var _pinceau = false;
   bool? _pinceauCache;
 
-  /// MJ : panneau des réglages ouvert, à côté de la carte.
+  /// MJ, écran étroit : panneau des réglages ouvert par-dessus la carte.
   var _reglages = false;
 
-  /// Largeur du panneau des réglages ; à côté de la carte à partir de
-  /// [_largeurCote] (sinon par-dessus).
+  /// MJ (4/12/2026) : à partir de [_largeurFixe], les réglages restent
+  /// affichés à droite de la carte ; en dessous, ils s'ouvrent par-dessus.
+  var _panneauFixe = false;
+  static const double _largeurFixe = 560;
+
+  /// Largeur du panneau des réglages (plus étroit sous [_largeurCote]).
   static const double _largeurPanneau = 300;
+  static const double _largeurPanneauEtroit = 240;
   static const double _largeurCote = 760;
+
+  bool get _reglagesVisibles => _estMj && (_reglages || _panneauFixe);
 
   bool get _estMj => _campagne.estMj(widget.contexte.campagnes.uid ?? '');
 
@@ -1393,15 +1400,16 @@ class _VueCarteState extends State<VueCarte> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
-                IconButton(
-                  key: const Key('fermer-reglages'),
-                  tooltip: 'Fermer les réglages',
-                  onPressed: () => setState(() {
-                    _reglages = false;
-                    _pinceau = false;
-                  }),
-                  icon: const Icon(Icons.close),
-                ),
+                if (!_panneauFixe)
+                  IconButton(
+                    key: const Key('fermer-reglages'),
+                    tooltip: 'Fermer les réglages',
+                    onPressed: () => setState(() {
+                      _reglages = false;
+                      _pinceau = false;
+                    }),
+                    icon: const Icon(Icons.close),
+                  ),
               ],
             ),
             _panneauGrille(context),
@@ -1445,17 +1453,20 @@ class _VueCarteState extends State<VueCarte> {
             stream: _pions,
             builder: (context, flux) => LayoutBuilder(
               builder: (context, contraintes) {
+                _panneauFixe = _estMj && contraintes.maxWidth >= _largeurFixe;
                 final vue = _vue(octets, flux.data ?? const []);
-                if (!(_estMj && _reglages)) return vue;
-                // Écran large : les réglages à côté de la carte.
-                if (contraintes.maxWidth >= _largeurCote) {
+                if (!_reglagesVisibles) return vue;
+                // Écran assez large : les réglages toujours à droite.
+                if (_panneauFixe) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(child: vue),
                       const VerticalDivider(width: 1),
                       SizedBox(
-                        width: _largeurPanneau,
+                        width: contraintes.maxWidth >= _largeurCote
+                            ? _largeurPanneau
+                            : _largeurPanneauEtroit,
                         child: _panneauReglages(context),
                       ),
                     ],
@@ -1562,7 +1573,7 @@ class _VueCarteState extends State<VueCarte> {
                               child: _marqueur(m, d),
                             ),
                         // Grille d'échelle, sous les pions.
-                        if (_grille || (_estMj && _reglages))
+                        if (_grille || _reglagesVisibles)
                           Positioned.fill(
                             child: IgnorePointer(
                               child: CustomPaint(
@@ -1632,7 +1643,7 @@ class _VueCarteState extends State<VueCarte> {
                   icon: const Icon(Icons.person_pin_circle_outlined),
                   label: const Text('Pion'),
                 ),
-              if (_estMj && !_reglages) ...[
+              if (_estMj && !_reglagesVisibles) ...[
                 const SizedBox(width: 6),
                 IconButton.filledTonal(
                   key: const Key('reglages-carte'),
