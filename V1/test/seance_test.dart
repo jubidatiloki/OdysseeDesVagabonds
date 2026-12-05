@@ -1097,6 +1097,27 @@ void main() {
     mj.fermer();
   });
 
+  test(
+      'contrôleur PJ (6/12/2026) : notes personnelles suivies en direct, '
+      'anciennes reprises, brouillon enregistré à la fermeture', () async {
+    final p = await _partie();
+    final c = p.campagne;
+    final service = ServiceCampagnesMemoire(p.base, 'j1').seance;
+    await service.ecrireNote(c, 1, 'Ancienne note');
+    final j1 = await controleur(p.base, c, 'j1');
+    await pumpEventQueue();
+    expect(j1.s.texteCharge, isTrue);
+    expect(j1.s.texte, 'Séance 1\nAncienne note');
+    await service.ecrireNotesPersonnelles(c, 'Écrites ailleurs');
+    await pumpEventQueue();
+    expect(j1.s.texte, 'Écrites ailleurs');
+    // Tapé mais pas enregistré : enregistré quand la séance se ferme.
+    j1.s.brouillonTexte = 'Pas encore enregistré';
+    j1.fermer();
+    await pumpEventQueue();
+    expect(await service.lireNotesPersonnelles(c), 'Pas encore enregistré');
+  });
+
   group('carte montrée à certains PJ (4/12/2026)', () {
     test('modèle : visible par, restreinte, JSON', () {
       final c = CarteCampagne(
@@ -2204,6 +2225,27 @@ void main() {
       expect(partie.notes['j1/campagne'], 'Se méfier du maire');
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
+      // Synchronisation (6/12/2026) : modifiées ailleurs (page de la
+      // campagne, autre appareil), elles se mettent à jour ici.
+      await ServiceCampagnesMemoire(x.base, 'j1')
+          .seance
+          .ecrireNotesPersonnelles(x.campagne, 'Le maire est innocent');
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('texte-seance')))
+              .controller!
+              .text,
+          'Le maire est innocent');
+      // Enregistrement automatique 2 s après la dernière frappe.
+      await tester.enterText(
+          find.byKey(const Key('texte-seance')), 'Le maire est coupable');
+      await tester.pump();
+      expect(find.text('Modifications non enregistrées'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(partie.notes['j1/campagne'], 'Le maire est coupable');
+      expect(find.text('Enregistré'), findsOneWidget);
 
       // Jet caché pour le joueur aussi : le résultat ne s'affiche pas.
       await tap(tester, find.byKey(const Key('visibilite-jet')));

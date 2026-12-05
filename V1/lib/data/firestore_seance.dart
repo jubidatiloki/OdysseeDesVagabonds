@@ -483,6 +483,11 @@ class FirestoreServiceSeance implements ServiceSeance {
   Future<void> ecrireNotesPersonnelles(Campagne c, String texte) =>
       _notesPerso(c).set({'texte': texte});
 
+  @override
+  Stream<String?> ecouterNotesPersonnelles(Campagne c) => _notesPerso(c)
+      .snapshots()
+      .map((d) => d.exists ? (d.data()?['texte'] as String? ?? '') : null);
+
   CollectionReference<Map<String, dynamic>> _bonus(Campagne c) =>
       _campagne(c).collection('bonus');
 

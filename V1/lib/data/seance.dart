@@ -131,6 +131,10 @@ abstract class ServiceSeance {
   Future<String?> lireNotesPersonnelles(Campagne c);
   Future<void> ecrireNotesPersonnelles(Campagne c, String texte);
 
+  /// Les mêmes, suivies en direct (6/12/2026) : modifiées sur un autre
+  /// appareil ou hors séance, elles se mettent à jour.
+  Stream<String?> ecouterNotesPersonnelles(Campagne c);
+
   /// Bonus et malus donnés pendant la séance (18/11/2026) : lus par toute la
   /// table ; posés par un joueur ou le MJ, à son nom ; retirés par leur auteur
   /// ou le MJ ; tours décomptés par le MJ.
@@ -491,7 +495,12 @@ class ServiceSeanceMemoire implements ServiceSeance {
   @override
   Future<void> ecrireNotesPersonnelles(Campagne c, String texte) async {
     _partie(c).notes['$uid/campagne'] = texte;
+    base.signaler();
   }
+
+  @override
+  Stream<String?> ecouterNotesPersonnelles(Campagne c) =>
+      _suivre(() => _partie(c).notes['$uid/campagne']);
 
   void _exigerMembre(Campagne c) {
     final a = base.campagnes[c.id] ?? c;

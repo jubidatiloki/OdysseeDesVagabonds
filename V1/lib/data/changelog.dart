@@ -29,6 +29,22 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.92.2',
+    date: '06/12/2026',
+    changements: [
+      (
+        type: _c,
+        texte:
+            'Notes personnelles : mises à jour en direct en séance (modifiées ailleurs ou sur un autre appareil).',
+      ),
+      (
+        type: _c,
+        texte:
+            'Notes personnelles : enregistrées automatiquement, rien ne se tape avant leur chargement.',
+      ),
+    ],
+  ),
+  (
     version: '0.92.1',
     date: '05/12/2026',
     changements: [

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../models/butin.dart';
@@ -1309,35 +1311,73 @@ class _EditeurSeance extends StatefulWidget {
 }
 
 class _EditeurSeanceState extends State<_EditeurSeance> {
-  late final _texte = TextEditingController(text: widget.seance.texte);
+  late final _texte = TextEditingController(
+      text: widget.seance.brouillonTexte ?? widget.seance.texte);
   late String _enregistre = widget.seance.texte;
+
+  /// Enregistrement automatique (6/12/2026), 2 s après la dernière frappe.
+  Timer? _auto;
+  var _enCours = false;
+
+  bool get _modifie => _texte.text != _enregistre;
 
   @override
   void didUpdateWidget(_EditeurSeance ancien) {
     super.didUpdateWidget(ancien);
-    // Texte chargé après l'ouverture : repris s'il n'a pas été modifié.
+    // Texte chargé après l'ouverture, ou modifié ailleurs (autre appareil,
+    // page de la campagne) : repris s'il n'est pas en cours de frappe.
     final t = widget.seance.texte;
-    if (t != _enregistre && _texte.text == _enregistre) {
+    if (t != _enregistre) {
+      if (!_modifie) _texte.text = t;
       _enregistre = t;
-      _texte.text = t;
     }
   }
 
   @override
   void dispose() {
+    _auto?.cancel();
     _texte.dispose();
     super.dispose();
   }
 
-  Future<void> _enregistrer() async {
+  void _modifier(String v) {
+    widget.seance.brouillonTexte = v;
+    _auto?.cancel();
+    _auto = Timer(const Duration(seconds: 2), () => _enregistrer(auto: true));
+    setState(() {});
+  }
+
+  Future<void> _enregistrer({bool auto = false}) async {
+    _auto?.cancel();
     final messager = ScaffoldMessenger.of(context);
     final texte = _texte.text;
+    setState(() => _enCours = true);
     final erreur = await widget.seance.enregistrerTexte(texte);
-    if (erreur == null) _enregistre = texte;
-    messager.showSnackBar(
-      SnackBar(content: Text(erreur ?? 'Enregistré.')),
-    );
+    if (!mounted) return;
+    setState(() {
+      _enCours = false;
+      if (erreur == null) _enregistre = texte;
+    });
+    if (!auto || erreur != null) {
+      messager.showSnackBar(
+        SnackBar(content: Text(erreur ?? 'Enregistré.')),
+      );
+    }
   }
+
+  /// « Enregistré », « Modifications non enregistrées »…
+  Widget _etat(BuildContext context) => Text(
+        !widget.seance.texteCharge
+            ? 'Chargement…'
+            : _enCours
+                ? 'Enregistrement…'
+                : _modifie
+                    ? 'Modifications non enregistrées'
+                    : 'Enregistré',
+        key: const Key('etat-texte-seance'),
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodySmall,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1352,6 +1392,8 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
               child: TextField(
                 key: const Key('texte-seance'),
                 controller: _texte,
+                readOnly: !widget.seance.texteCharge,
+                onChanged: _modifier,
                 expands: true,
                 maxLines: null,
                 textAlignVertical: TextAlignVertical.top,
@@ -1364,14 +1406,16 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
               ),
             ),
             const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.tonalIcon(
-                key: const Key('enregistrer-texte-seance'),
-                onPressed: _enregistrer,
-                icon: const Icon(Icons.save_outlined),
-                label: const Text('Enregistrer'),
-              ),
+            Row(
+              children: [
+                Expanded(child: _etat(context)),
+                FilledButton.tonalIcon(
+                  key: const Key('enregistrer-texte-seance'),
+                  onPressed: widget.seance.texteCharge ? _enregistrer : null,
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Enregistrer'),
+                ),
+              ],
             ),
           ],
         ),
@@ -1392,6 +1436,8 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
         TextField(
           key: const Key('texte-seance'),
           controller: _texte,
+          readOnly: !widget.seance.texteCharge,
+          onChanged: _modifier,
           minLines: 12,
           maxLines: null,
           keyboardType: TextInputType.multiline,
@@ -1399,14 +1445,17 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
         const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            key: const Key('enregistrer-texte-seance'),
-            onPressed: _enregistrer,
-            icon: const Icon(Icons.save_outlined),
-            label: const Text('Enregistrer'),
-          ),
+        Row(
+          children: [
+            FilledButton.icon(
+              key: const Key('enregistrer-texte-seance'),
+              onPressed: widget.seance.texteCharge ? _enregistrer : null,
+              icon: const Icon(Icons.save_outlined),
+              label: const Text('Enregistrer'),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: _etat(context)),
+          ],
         ),
       ],
     );

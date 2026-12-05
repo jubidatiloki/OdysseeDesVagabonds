@@ -139,7 +139,21 @@ class SeanceController extends ChangeNotifier {
     _suivreSelonPermissions();
     campagnes.addListener(_campagneChangee);
     personnages.addListener(_personnagesChanges);
-    unawaited(_chargerTexte());
+    // Script du MJ : lu à l'ouverture. Notes personnelles du PJ (6/12/2026) :
+    // suivies en direct ; jamais enregistrées, les anciennes sont reprises.
+    if (c.estMj(uid)) {
+      unawaited(_chargerTexte());
+    } else {
+      suivre(seance.ecouterNotesPersonnelles(c), (v) {
+        if (v != null) {
+          _texte = v;
+          _texteCharge = true;
+        } else if (!_repriseNotes) {
+          _repriseNotes = true;
+          unawaited(_reprendreNotes());
+        }
+      });
+    }
     // Messages déjà lus (4/12/2026) : gardés quand on quitte la séance.
     _lus.addAll(_lusMemoire[_cleLus] ?? const {});
     unawaited(_chargerLus());
@@ -1218,6 +1232,31 @@ class SeanceController extends ChangeNotifier {
   /// Script (MJ) ou notes personnelles de la campagne (PJ).
   String get texte => _texte;
 
+  /// Texte lu : avant, l'éditeur reste en lecture seule (rien de tapé ne
+  /// viendrait écraser les notes enregistrées).
+  bool get texteCharge => _texteCharge;
+  var _texteCharge = false;
+  var _repriseNotes = false;
+
+  /// Texte en cours de frappe, pas encore enregistré (6/12/2026) : gardé
+  /// quand l'éditeur est reconstruit (onglets du téléphone) ; enregistré
+  /// à la fermeture de la séance.
+  String? brouillonTexte;
+
+  Future<void> _reprendreNotes() async {
+    final c = campagne;
+    final s = _service;
+    if (c == null || s == null) return;
+    String? texte;
+    await campagnes.agir((_) async {
+      texte = await notesPersonnelles(s.seance, c);
+    });
+    if (_ferme || _texteCharge) return;
+    _texte = texte ?? '';
+    _texteCharge = true;
+    notifyListeners();
+  }
+
   Future<void> _chargerTexte() async {
     final c = campagne;
     final s = _service;
@@ -1227,6 +1266,8 @@ class SeanceController extends ChangeNotifier {
           ? (await s.lirePrive(c.id)).script
           : await notesPersonnelles(s.seance, c);
     });
+    if (_ferme) return;
+    _texteCharge = true;
     notifyListeners();
   }
 
@@ -2837,11 +2878,24 @@ class SeanceController extends ChangeNotifier {
           await s.ecrireNotesPersonnelles(c, texte);
         }
         _texte = texte;
+        if (brouillonTexte == texte) brouillonTexte = null;
       });
 
   @override
   void dispose() {
     _ferme = true;
+    // Notes du PJ tapées et pas encore enregistrées : enregistrées.
+    final brouillon = brouillonTexte;
+    final c = campagne;
+    if (!estMj &&
+        _texteCharge &&
+        brouillon != null &&
+        brouillon != _texte &&
+        c != null) {
+      unawaited(_service?.seance
+          .ecrireNotesPersonnelles(c, brouillon)
+          .catchError((Object _) {}));
+    }
     if (_synchroForcee) campagnes.compte.finSeance();
     for (final id in _personnagesMarques) {
       Personnage.seancesEnCours.remove(id);
