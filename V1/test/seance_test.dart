@@ -4806,6 +4806,12 @@ void main() {
       // Les réglages se cachent (5/12/2026) et se rouvrent au bouton.
       await tap(tester, find.byKey(const Key('fermer-reglages')));
       expect(find.byKey(const Key('panneau-reglages')), findsNothing);
+      // Bouton « Réglages » à droite de la carte, du style des pions.
+      expect(
+          tester.getCenter(find.byKey(const Key('reglages-carte'))).dx,
+          greaterThan(
+              tester.getCenter(find.byKey(Key('vue-carte-${port.id}'))).dx));
+      expect(find.text('Réglages'), findsOneWidget);
       await tap(tester, find.byKey(const Key('reglages-carte')));
       expect(find.byKey(const Key('panneau-reglages')), findsOneWidget);
       await tester.pump(const Duration(seconds: 16));

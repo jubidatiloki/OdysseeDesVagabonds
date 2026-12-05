@@ -29,6 +29,17 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.92.1',
+    date: '05/12/2026',
+    changements: [
+      (
+        type: _m,
+        texte:
+            'Cartes : le MJ replie les réglages vers la droite, le bouton « Réglages » les réaffiche.',
+      ),
+    ],
+  ),
+  (
     version: '0.92.0',
     date: '05/12/2026',
     changements: [

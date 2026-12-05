@@ -1494,7 +1494,8 @@ class _VueCarteState extends State<VueCarte> {
                 ),
                 IconButton(
                   key: const Key('fermer-reglages'),
-                  tooltip: 'Fermer les réglages',
+                  // Repli vers la droite (5/12/2026), comme les pions.
+                  tooltip: 'Cacher les réglages',
                   onPressed: () => setState(() {
                     if (_panneauFixe) {
                       _reglagesLarge = false;
@@ -1503,7 +1504,7 @@ class _VueCarteState extends State<VueCarte> {
                     }
                     _pinceau = false;
                   }),
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(Icons.chevron_right),
                 ),
               ],
             ),
@@ -1778,9 +1779,9 @@ class _VueCarteState extends State<VueCarte> {
                 ),
               if (_estMj && !_reglagesVisibles) ...[
                 const SizedBox(width: 6),
-                IconButton.filledTonal(
+                // Même style que le bouton des pions (5/12/2026).
+                FilledButton.tonalIcon(
                   key: const Key('reglages-carte'),
-                  tooltip: 'Réglages de la carte',
                   onPressed: () => setState(() {
                     if (_panneauFixe) {
                       _reglagesLarge = true;
@@ -1788,7 +1789,8 @@ class _VueCarteState extends State<VueCarte> {
                       _reglages = true;
                     }
                   }),
-                  icon: const Icon(Icons.tune),
+                  icon: const Icon(Icons.chevron_left),
+                  label: const Text('Réglages'),
                 ),
               ],
             ],
