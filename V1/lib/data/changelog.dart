@@ -29,6 +29,32 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.91.0',
+    date: '05/12/2026',
+    changements: [
+      (
+        type: _a,
+        texte:
+            'Campagne : le PJ lit et écrit ses notes personnelles hors séance, séance par séance.',
+      ),
+      (
+        type: _a,
+        texte:
+            'Cartes : pions à placer à gauche de la carte, à toucher ou à glisser sur la carte.',
+      ),
+      (
+        type: _a,
+        texte:
+            'Paramètres : réglages et pions des cartes visibles ou cachés par défaut.',
+      ),
+      (
+        type: _m,
+        texte:
+            'Séance : « Mes notes de séance » devient « Notes personnelles ».',
+      ),
+    ],
+  ),
+  (
     version: '0.90.0',
     date: '04/12/2026',
     changements: [

@@ -1276,7 +1276,7 @@ class _NotesPjState extends State<_NotesPj> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Mes notes de séance',
+                    'Notes personnelles',
                     overflow: TextOverflow.ellipsis,
                     style: styleAmbiance(theme.textTheme.titleSmall),
                   ),
@@ -1381,7 +1381,7 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          mj ? 'Script' : 'Mes notes de séance',
+          mj ? 'Script' : 'Notes personnelles',
           style: styleAmbiance(Theme.of(context).textTheme.titleLarge),
         ),
         const SizedBox(height: 4),

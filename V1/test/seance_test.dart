@@ -4769,7 +4769,11 @@ void main() {
       await tap(tester, find.byKey(const Key('ajouter-marqueur-fumee')));
       expect(x.base.marqueurs[x.campagne.id]![port.id]!.length, 1);
       expect(find.byKey(const Key('panneau-preparees')), findsOneWidget);
-      expect(find.byKey(const Key('fermer-reglages')), findsNothing);
+      // Les réglages se cachent (5/12/2026) et se rouvrent au bouton.
+      await tap(tester, find.byKey(const Key('fermer-reglages')));
+      expect(find.byKey(const Key('panneau-reglages')), findsNothing);
+      await tap(tester, find.byKey(const Key('reglages-carte')));
+      expect(find.byKey(const Key('panneau-reglages')), findsOneWidget);
       await tester.pump(const Duration(seconds: 16));
       await tester.pumpAndSettle();
     });
@@ -4994,6 +4998,43 @@ void main() {
           (1.0, 0.0, true, true));
     });
 
+    testWidgets(
+        'cartes : réglages et pions à placer cachés par défaut '
+        '(paramètre, 5/12/2026)', (tester) async {
+      expect(const ParametresCampagne().panneauxCarteVisibles, isTrue);
+      expect(
+          ParametresCampagne.depuisJson(
+                  const ParametresCampagne(panneauxCarteVisibles: false)
+                      .versJson())
+              .panneauxCarteVisibles,
+          isFalse);
+      late CarteCampagne port;
+      await ouvrir(
+        tester,
+        'j1',
+        fiches: [_brom()],
+        avant: (b, c) async {
+          final mj = ServiceCampagnesMemoire(b, 'mj');
+          await mj.modifier(c.copie(
+              parametres: c.parametres.copie(panneauxCarteVisibles: false)));
+          await mj.ajouterCarte(c,
+              nom: 'Port', image: _imageCarte, largeur: 40, hauteur: 30);
+          port = (await mj.ecouterCartes(c).first).last;
+          await mj.modifierCarte(c, port.copie(diffusee: true));
+        },
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(Key('carte-plan-${port.id}')));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('panneau-pions')), findsNothing);
+      await tap(tester, find.byKey(const Key('ajouter-pion')));
+      expect(find.byKey(const Key('panneau-pions')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('PJ : pose, déplace et retire son pion sur la carte',
         (tester) async {
       final x = await ouvrir(
@@ -5016,13 +5057,39 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       });
       await tester.pumpAndSettle();
+      // Pions à placer à gauche de la carte (5/12/2026) : seulement son
+      // personnage, ni Aria, ni le rat.
+      expect(find.byKey(const Key('panneau-pions')), findsOneWidget);
+      expect(find.byKey(const Key('ajouter-pion')), findsNothing);
+      expect(find.byKey(const Key('pion-a-placer-j1')), findsOneWidget);
+      expect(find.byKey(const Key('pion-a-placer-j2')), findsNothing);
+      expect(find.byKey(const Key('pion-a-placer-rat')), findsNothing);
+      // Caché, puis rouvert au bouton « Pion ».
+      await tap(tester, find.byKey(const Key('fermer-pions')));
+      expect(find.byKey(const Key('panneau-pions')), findsNothing);
       await tap(tester, find.byKey(const Key('ajouter-pion')));
-      // Seulement son personnage : ni Aria, ni le rat.
-      expect(find.byKey(const Key('poser-pion-j1')), findsOneWidget);
-      expect(find.byKey(const Key('poser-pion-j2')), findsNothing);
-      expect(find.byKey(const Key('poser-pion-rat')), findsNothing);
-      await tap(tester, find.byKey(const Key('poser-pion-j1')));
+      expect(find.byKey(const Key('panneau-pions')), findsOneWidget);
+      // Glissé sur la carte : posé là où on le lâche.
+      final depart =
+          tester.getCenter(find.byKey(const Key('pion-a-placer-j1')));
+      final arrivee = tester.getTopLeft(find.byKey(const Key('zone-carte'))) +
+          const Offset(10, 10);
+      final geste = await tester.startGesture(depart);
+      await tester.pump(const Duration(milliseconds: 50));
+      await geste.moveTo(depart + const Offset(40, 0));
+      await tester.pump();
+      await geste.moveTo(arrivee);
+      await tester.pump();
+      await geste.up();
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('pion-j1')), findsOneWidget);
+      final pose = x.base.pions[x.campagne.id]![port.id]!['j1']!;
+      expect([pose.x, pose.y], everyElement(lessThan(0.2)));
+      expect(find.text('Tous tes pions sont sur la carte.'), findsOneWidget);
+      // Remis au centre pour la suite.
+      await ServiceCampagnesMemoire(x.base, 'j1')
+          .placerPion(x.campagne, port, pose.deplace(0.5, 0.5));
+      await tester.pumpAndSettle();
       // Anneau vert autour du personnage.
       final anneau = tester
           .widget<Container>(find.byKey(const Key('contour-pion-j1')))
@@ -5689,7 +5756,7 @@ void main() {
     });
 
     testWidgets('MJ : permissions et taille des portions', (tester) async {
-      final x = await ouvrir(tester, 'mj', taille: const Size(1800, 1600));
+      final x = await ouvrir(tester, 'mj', taille: const Size(1800, 2200));
       await tap(tester, find.byKey(const Key('seance-parametres')));
       expect(find.byKey(const Key('portion-gauche')), findsOneWidget);
       await tap(tester, find.byKey(const Key('pj-voient-pv-creatures')));
@@ -5709,6 +5776,12 @@ void main() {
           p.pjMonteeHorsSeance
         ),
         (true, false, true),
+      );
+      // Panneaux des cartes cachés par défaut (5/12/2026).
+      await tap(tester, find.byKey(const Key('panneaux-carte-visibles')));
+      expect(
+        x.base.campagnes[x.campagne.id]!.parametres.panneauxCarteVisibles,
+        isFalse,
       );
     });
 

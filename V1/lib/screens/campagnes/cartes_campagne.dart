@@ -458,17 +458,115 @@ class _VueCarteState extends State<VueCarte> {
   /// MJ, écran étroit : panneau des réglages ouvert par-dessus la carte.
   var _reglages = false;
 
-  /// MJ (4/12/2026) : à partir de [_largeurFixe], les réglages restent
-  /// affichés à droite de la carte ; en dessous, ils s'ouvrent par-dessus.
+  /// MJ (4/12/2026) : à partir de [_largeurFixe], les réglages sont à
+  /// droite de la carte ; en dessous, ils s'ouvrent par-dessus.
   var _panneauFixe = false;
   static const double _largeurFixe = 560;
+
+  /// Écran large (5/12/2026) : réglages (MJ) et pions à placer affichés à
+  /// côté de la carte, au départ selon le paramètre de la campagne.
+  late bool _reglagesLarge = _campagne.parametres.panneauxCarteVisibles;
+  late bool _pionsLarge = _campagne.parametres.panneauxCarteVisibles;
+
+  /// Place pour les pions à placer, à gauche de la carte (5/12/2026).
+  var _pionsPlace = false;
+  static const double _largeurPions = 200;
 
   /// Largeur du panneau des réglages (plus étroit sous [_largeurCote]).
   static const double _largeurPanneau = 300;
   static const double _largeurPanneauEtroit = 240;
   static const double _largeurCote = 760;
 
-  bool get _reglagesVisibles => _estMj && (_reglages || _panneauFixe);
+  bool get _reglagesVisibles =>
+      _estMj && (_panneauFixe ? _reglagesLarge : _reglages);
+
+  /// Pions que ce compte peut encore poser (en séance).
+  List<PionCarte> _libres(List<PionCarte> poses) {
+    final deja = {for (final p in poses) p.id};
+    return [
+      for (final p in widget.seance?.pionsPossibles ?? const <PionCarte>[])
+        if (!deja.contains(p.id)) p,
+    ];
+  }
+
+  /// Pose un pion à un endroit de l'image (glissé depuis la liste), ou au
+  /// centre.
+  Future<void> _poser(PionCarte p, [Offset? global]) async {
+    final s = widget.contexte.campagnes.serviceActuel;
+    if (s == null) return;
+    final r = global == null ? null : _relative(global);
+    final pion = r == null ? p : p.deplace(r.dx, r.dy);
+    await _agir(() => s.placerPion(widget.campagne, widget.carte, pion));
+  }
+
+  /// Pions à placer (5/12/2026), à gauche de la carte : toucher pour poser
+  /// au centre, ou glisser sur la carte.
+  Widget _panneauPions(BuildContext context, List<PionCarte> poses) {
+    final libres = _libres(poses);
+    final theme = Theme.of(context);
+    return Material(
+      key: const Key('panneau-pions'),
+      color: theme.colorScheme.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 0, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Pions à placer',
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('fermer-pions'),
+                  tooltip: 'Cacher les pions à placer',
+                  onPressed: () => setState(() => _pionsLarge = false),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              libres.isEmpty
+                  ? 'Tous tes pions sont sur la carte.'
+                  : 'Touche pour poser au centre, ou glisse sur la carte.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 8),
+              children: [
+                for (final p in libres)
+                  Draggable<PionCarte>(
+                    data: p,
+                    dragAnchorStrategy: pointerDragAnchorStrategy,
+                    feedback: FractionalTranslation(
+                      translation: const Offset(-0.5, -0.5),
+                      child: IconePion(pion: p, rayon: 18),
+                    ),
+                    child: ListTile(
+                      key: Key('pion-a-placer-${p.id}'),
+                      dense: true,
+                      leading: IconePion(pion: p, rayon: 14),
+                      title: Text(p.nom, overflow: TextOverflow.ellipsis),
+                      onTap: () => _poser(p),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   bool get _estMj => _campagne.estMj(widget.contexte.campagnes.uid ?? '');
 
@@ -659,11 +757,7 @@ class _VueCarteState extends State<VueCarte> {
   }
 
   Future<void> _ajouter(List<PionCarte> poses) async {
-    final deja = {for (final p in poses) p.id};
-    final libres = [
-      for (final p in widget.seance?.pionsPossibles ?? const <PionCarte>[])
-        if (!deja.contains(p.id)) p,
-    ];
+    final libres = _libres(poses);
     final choisi = await showDialog<PionCarte>(
       context: context,
       builder: (context) => SimpleDialog(
@@ -693,10 +787,8 @@ class _VueCarteState extends State<VueCarte> {
       ),
     );
     if (choisi == null) return;
-    final s = widget.contexte.campagnes.serviceActuel;
-    if (s == null) return;
     // Au centre de la carte ; on le glisse ensuite à sa place.
-    await _agir(() => s.placerPion(widget.campagne, widget.carte, choisi));
+    await _poser(choisi);
   }
 
   Future<void> _menu(PionCarte p, Offset global) async {
@@ -1400,16 +1492,19 @@ class _VueCarteState extends State<VueCarte> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
-                if (!_panneauFixe)
-                  IconButton(
-                    key: const Key('fermer-reglages'),
-                    tooltip: 'Fermer les réglages',
-                    onPressed: () => setState(() {
+                IconButton(
+                  key: const Key('fermer-reglages'),
+                  tooltip: 'Fermer les réglages',
+                  onPressed: () => setState(() {
+                    if (_panneauFixe) {
+                      _reglagesLarge = false;
+                    } else {
                       _reglages = false;
-                      _pinceau = false;
-                    }),
-                    icon: const Icon(Icons.close),
-                  ),
+                    }
+                    _pinceau = false;
+                  }),
+                  icon: const Icon(Icons.close),
+                ),
               ],
             ),
             _panneauGrille(context),
@@ -1453,25 +1548,46 @@ class _VueCarteState extends State<VueCarte> {
             stream: _pions,
             builder: (context, flux) => LayoutBuilder(
               builder: (context, contraintes) {
-                _panneauFixe = _estMj && contraintes.maxWidth >= _largeurFixe;
-                final vue = _vue(octets, flux.data ?? const []);
-                if (!_reglagesVisibles) return vue;
-                // Écran assez large : les réglages toujours à droite.
+                final poses = flux.data ?? const <PionCarte>[];
+                final largeur = contraintes.maxWidth;
+                _panneauFixe = largeur >= _largeurFixe;
+                final largeurReglages = !_panneauFixe || !_reglagesVisibles
+                    ? 0.0
+                    : largeur >= _largeurCote
+                        ? _largeurPanneau
+                        : _largeurPanneauEtroit;
+                // Pions à placer à gauche (5/12/2026), s'il reste assez de
+                // place pour la carte ; sinon, au bouton « Pion ».
+                _pionsPlace = _panneauFixe &&
+                    (widget.seance?.pionsPossibles.isNotEmpty ?? false) &&
+                    largeur - largeurReglages - _largeurPions >= 300;
+                final vue = _vue(octets, poses);
                 if (_panneauFixe) {
+                  if (!_reglagesVisibles && !(_pionsPlace && _pionsLarge)) {
+                    return vue;
+                  }
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (_pionsPlace && _pionsLarge) ...[
+                        SizedBox(
+                          width: _largeurPions,
+                          child: _panneauPions(context, poses),
+                        ),
+                        const VerticalDivider(width: 1),
+                      ],
                       Expanded(child: vue),
-                      const VerticalDivider(width: 1),
-                      SizedBox(
-                        width: contraintes.maxWidth >= _largeurCote
-                            ? _largeurPanneau
-                            : _largeurPanneauEtroit,
-                        child: _panneauReglages(context),
-                      ),
+                      if (_reglagesVisibles) ...[
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                          width: largeurReglages,
+                          child: _panneauReglages(context),
+                        ),
+                      ],
                     ],
                   );
                 }
+                if (!_reglagesVisibles) return vue;
                 return Stack(
                   children: [
                     Positioned.fill(child: vue),
@@ -1542,86 +1658,89 @@ class _VueCarteState extends State<VueCarte> {
                     onPanUpdate:
                         _pinceau ? (d) => _peindre(d.globalPosition) : null,
                     onPanEnd: _pinceau ? (_) => _finPinceau() : null,
-                    child: Stack(
-                      key: _zone,
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned.fill(
-                          child: Image.memory(
-                            octets,
-                            fit: BoxFit.fill,
-                            gaplessPlayback: true,
-                            errorBuilder: (_, __, ___) =>
-                                const Center(child: Text('Image illisible.')),
+                    child: DragTarget<PionCarte>(
+                      onAcceptWithDetails: (d) => _poser(d.data, d.offset),
+                      builder: (context, _, __) => Stack(
+                        key: _zone,
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned.fill(
+                            child: Image.memory(
+                              octets,
+                              fit: BoxFit.fill,
+                              gaplessPlayback: true,
+                              errorBuilder: (_, __, ___) =>
+                                  const Center(child: Text('Image illisible.')),
+                            ),
                           ),
-                        ),
-                        // Marqueurs, sous la grille et le brouillard.
-                        for (final m in _marqueurs)
-                          if (taille.maxWidth / _colonnes * m.taille
-                              case final d)
+                          // Marqueurs, sous la grille et le brouillard.
+                          for (final m in _marqueurs)
+                            if (taille.maxWidth / _colonnes * m.taille
+                                case final d)
+                              Positioned(
+                                left: (_marqueurDeplace == m.id
+                                            ? _positionMarqueur.dx
+                                            : m.x) *
+                                        taille.maxWidth -
+                                    d / 2,
+                                top: (_marqueurDeplace == m.id
+                                            ? _positionMarqueur.dy
+                                            : m.y) *
+                                        taille.maxHeight -
+                                    d / 2,
+                                child: _marqueur(m, d),
+                              ),
+                          // Grille d'échelle, sous les pions.
+                          if (_grille || _reglagesVisibles)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  key: const Key('grille-carte'),
+                                  painter: PeintreGrille(
+                                    _colonnes,
+                                    epaisseur: _epaisseur,
+                                    decalageX: _decalageX,
+                                    decalageY: _decalageY,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          // Brouillard : opaque pour les PJ, voilé pour le MJ.
+                          if (_brouillard.isNotEmpty)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  key: const Key('brouillard-carte'),
+                                  painter: PeintreBrouillard(
+                                    {..._brouillard},
+                                    cases,
+                                    opaque: !_estMj,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          for (final p in pions)
                             Positioned(
-                              left: (_marqueurDeplace == m.id
-                                          ? _positionMarqueur.dx
-                                          : m.x) *
-                                      taille.maxWidth -
-                                  d / 2,
-                              top: (_marqueurDeplace == m.id
-                                          ? _positionMarqueur.dy
-                                          : m.y) *
-                                      taille.maxHeight -
-                                  d / 2,
-                              child: _marqueur(m, d),
-                            ),
-                        // Grille d'échelle, sous les pions.
-                        if (_grille || _reglagesVisibles)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: CustomPaint(
-                                key: const Key('grille-carte'),
-                                painter: PeintreGrille(
-                                  _colonnes,
-                                  epaisseur: _epaisseur,
-                                  decalageX: _decalageX,
-                                  decalageY: _decalageY,
-                                ),
+                              left: (_deplace == p.id ? _position.dx : p.x) *
+                                  taille.maxWidth,
+                              top: (_deplace == p.id ? _position.dy : p.y) *
+                                  taille.maxHeight,
+                              child: FractionalTranslation(
+                                translation: const Offset(-0.5, -0.7),
+                                child: _pion(p),
                               ),
                             ),
-                          ),
-                        // Brouillard : opaque pour les PJ, voilé pour le MJ.
-                        if (_brouillard.isNotEmpty)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: CustomPaint(
-                                key: const Key('brouillard-carte'),
-                                painter: PeintreBrouillard(
-                                  {..._brouillard},
-                                  cases,
-                                  opaque: !_estMj,
-                                ),
+                          for (final s in signaux)
+                            Positioned(
+                              left: s.x * taille.maxWidth,
+                              top: s.y * taille.maxHeight,
+                              child: FractionalTranslation(
+                                translation: const Offset(-0.5, -0.75),
+                                child: _signal(s),
                               ),
                             ),
-                          ),
-                        for (final p in pions)
-                          Positioned(
-                            left: (_deplace == p.id ? _position.dx : p.x) *
-                                taille.maxWidth,
-                            top: (_deplace == p.id ? _position.dy : p.y) *
-                                taille.maxHeight,
-                            child: FractionalTranslation(
-                              translation: const Offset(-0.5, -0.7),
-                              child: _pion(p),
-                            ),
-                          ),
-                        for (final s in signaux)
-                          Positioned(
-                            left: s.x * taille.maxWidth,
-                            top: s.y * taille.maxHeight,
-                            child: FractionalTranslation(
-                              translation: const Offset(-0.5, -0.75),
-                              child: _signal(s),
-                            ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1636,10 +1755,13 @@ class _VueCarteState extends State<VueCarte> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (peutAjouter)
+              if (peutAjouter && !(_pionsPlace && _pionsLarge))
                 FilledButton.tonalIcon(
                   key: const Key('ajouter-pion'),
-                  onPressed: () => _ajouter(pions),
+                  // Écran large : ouvre les pions à placer, à gauche.
+                  onPressed: _pionsPlace
+                      ? () => setState(() => _pionsLarge = true)
+                      : () => _ajouter(poses),
                   icon: const Icon(Icons.person_pin_circle_outlined),
                   label: const Text('Pion'),
                 ),
@@ -1648,7 +1770,13 @@ class _VueCarteState extends State<VueCarte> {
                 IconButton.filledTonal(
                   key: const Key('reglages-carte'),
                   tooltip: 'Réglages de la carte',
-                  onPressed: () => setState(() => _reglages = true),
+                  onPressed: () => setState(() {
+                    if (_panneauFixe) {
+                      _reglagesLarge = true;
+                    } else {
+                      _reglages = true;
+                    }
+                  }),
                   icon: const Icon(Icons.tune),
                 ),
               ],

@@ -25,8 +25,13 @@ class ParametresCampagne {
     this.actionsParTour = 1,
     this.pjGerentLeurPion = true,
     this.pjGerentPionsAllies = false,
+    this.panneauxCarteVisibles = true,
     this.editeursNotes = const [],
   });
+
+  /// Cartes (5/12/2026) : réglages (MJ) et pions à placer affichés par
+  /// défaut à côté de la carte ; sinon cachés, un bouton les ouvre.
+  final bool panneauxCarteVisibles;
 
   /// Joueurs (uid) autorisés par le MJ à modifier les notes de séances
   /// (3/12/2026), de toutes les séances ; le nom et la date restent au MJ.
@@ -130,6 +135,7 @@ class ParametresCampagne {
     int? actionsParTour,
     bool? pjGerentLeurPion,
     bool? pjGerentPionsAllies,
+    bool? panneauxCarteVisibles,
     List<String>? editeursNotes,
   }) =>
       ParametresCampagne(
@@ -156,6 +162,8 @@ class ParametresCampagne {
         actionsParTour: actionsParTour ?? this.actionsParTour,
         pjGerentLeurPion: pjGerentLeurPion ?? this.pjGerentLeurPion,
         pjGerentPionsAllies: pjGerentPionsAllies ?? this.pjGerentPionsAllies,
+        panneauxCarteVisibles:
+            panneauxCarteVisibles ?? this.panneauxCarteVisibles,
         editeursNotes: editeursNotes ?? this.editeursNotes,
       );
 
@@ -177,6 +185,7 @@ class ParametresCampagne {
         'actionsParTour': actionsParTour,
         'pjGerentLeurPion': pjGerentLeurPion,
         'pjGerentPionsAllies': pjGerentPionsAllies,
+        'panneauxCarteVisibles': panneauxCarteVisibles,
         if (editeursNotes.isNotEmpty) 'editeursNotes': editeursNotes,
       };
 
@@ -202,6 +211,7 @@ class ParametresCampagne {
           .clamp(0, actionsParTourMax),
       pjGerentLeurPion: j['pjGerentLeurPion'] as bool? ?? true,
       pjGerentPionsAllies: j['pjGerentPionsAllies'] as bool? ?? false,
+      panneauxCarteVisibles: j['panneauxCarteVisibles'] as bool? ?? true,
       editeursNotes: [
         for (final u in j['editeursNotes'] as List? ?? const []) '$u',
       ],

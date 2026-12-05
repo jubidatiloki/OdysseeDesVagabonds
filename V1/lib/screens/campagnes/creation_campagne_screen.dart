@@ -532,6 +532,14 @@ class FormulairePermissions extends StatelessWidget {
           p.pjGerentPionsAllies,
           (v) => p.copie(pjGerentPionsAllies: v),
         ),
+        // Affichage par défaut des panneaux de la carte (5/12/2026).
+        ligne(
+          'panneaux-carte-visibles',
+          'Réglages et pions à placer visibles par défaut à côté des cartes '
+              '(sinon cachés, un bouton les ouvre)',
+          p.panneauxCarteVisibles,
+          (v) => p.copie(panneauxCarteVisibles: v),
+        ),
       ],
     );
   }
@@ -605,6 +613,8 @@ class ResumeParametres extends StatelessWidget {
               '${oui(p.pjGerentLeurPion)}',
           'Pions des alliés gérés par les PJ : '
               '${oui(p.pjGerentPionsAllies)}',
+          'Pions à placer affichés à côté de la carte : '
+              '${p.panneauxCarteVisibles ? 'par défaut' : 'au bouton'}',
         ]),
       ],
     );

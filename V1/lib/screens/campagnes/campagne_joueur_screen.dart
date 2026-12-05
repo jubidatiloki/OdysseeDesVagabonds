@@ -6,6 +6,7 @@ import '../creation_screen.dart';
 import 'campagnes_screen.dart';
 import 'creation_campagne_screen.dart';
 import 'fiche_partagee_screen.dart';
+import 'notes_personnelles_screen.dart';
 import 'rejoindre_campagne_screen.dart';
 import 'seance_recaps.dart';
 
@@ -231,6 +232,30 @@ class CampagneJoueurScreen extends StatelessWidget {
                         ),
                       ],
                     ),
+                    // Notes personnelles (5/12/2026), aussi hors séance.
+                    if (membre)
+                      BlocConsultation(
+                        titre: 'Notes personnelles',
+                        icone: Icons.edit_note,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              key: const Key('notes-personnelles'),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => NotesPersonnellesScreen(
+                                    contexte: contexte,
+                                    campagne: c,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(Icons.edit_note),
+                              label: const Text('Lire et écrire mes notes'),
+                            ),
+                          ),
+                        ],
+                      ),
                     if (membre)
                       BlocConsultation(
                         titre: 'Séances précédentes',

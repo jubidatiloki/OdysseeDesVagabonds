@@ -567,6 +567,48 @@ void main() {
       x.campagnes.dispose();
     });
 
+    testWidgets('PJ : notes personnelles hors séance (5/12/2026)',
+        (tester) async {
+      final base = BaseCampagnesMemoire(Random(5));
+      final mj = ServiceCampagnesMemoire(base, 'mj');
+      final c = await mj.creer(nom: 'Valfroid', mjNom: 'Ben');
+      await ServiceCampagnesMemoire(base, 'j1')
+          .demander(base.campagnes[c.id]!, _membre('j1', 'Léa', _brom()));
+      await mj.accepter(base.campagnes[c.id]!, 'j1');
+      for (var i = 0; i < 2; i++) {
+        await mj.demarrerSeance(base.campagnes[c.id]!);
+        await mj.terminerSeance(base.campagnes[c.id]!);
+      }
+      final j1 = ServiceCampagnesMemoire(base, 'j1').seance;
+      await j1.ecrireNote(base.campagnes[c.id]!, 1, 'Le maire ment');
+      await j1.ecrireNote(base.campagnes[c.id]!, 2, 'Clé du puits');
+      final x = await ouvrir(
+        tester,
+        base,
+        const Utilisateur(uid: 'j1', nom: 'Léa'),
+        fiches: [_brom()],
+      );
+      await tap(tester, find.byKey(const Key('campagnes-joueur')));
+      await tap(tester, find.byKey(Key('campagne-${c.id}')));
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('notes-personnelles')), 200);
+      await tap(tester, find.byKey(const Key('notes-personnelles')));
+      // Dernière séance au départ.
+      expect(find.text('Clé du puits'), findsOneWidget);
+      await tester.enterText(
+          find.byKey(const Key('texte-notes-perso')), 'Clé du puits, à droite');
+      await tap(tester, find.byKey(const Key('enregistrer-notes-perso')));
+      expect(await j1.lireNote(base.campagnes[c.id]!, 2),
+          'Clé du puits, à droite');
+      // Une autre séance.
+      await tap(tester, find.byKey(const Key('notes-perso-seance')));
+      await tap(tester, find.text('Séance 1').last);
+      expect(find.text('Le maire ment'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      x.campagnes.dispose();
+    });
+
     testWidgets(
         'changer de personnage : mêmes règles que pour rejoindre, '
         'création possible (4/12/2026)', (tester) async {
@@ -767,10 +809,13 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(find.byKey(Key('vue-carte-${carte.id}')), findsOneWidget);
-      // Grille réglée hors séance (22/11/2026) ; réglages toujours affichés
-      // à droite de la carte (4/12/2026).
+      // Grille réglée hors séance (22/11/2026) ; réglages affichés à
+      // droite de la carte par défaut (paramètre, 5/12/2026), à cacher.
       expect(find.byKey(const Key('reglages-carte')), findsNothing);
-      expect(find.byKey(const Key('fermer-reglages')), findsNothing);
+      await tap(find.byKey(const Key('fermer-reglages')));
+      expect(find.byKey(const Key('panneau-reglages')), findsNothing);
+      await tap(find.byKey(const Key('reglages-carte')));
+      expect(find.byKey(const Key('panneau-reglages')), findsOneWidget);
       await tap(find.byKey(const Key('grille-affichee')));
       expect(base.cartes[c.id]!.values.single.carte.grille, isTrue);
       expect(find.byKey(const Key('grille-carte')), findsOneWidget);
