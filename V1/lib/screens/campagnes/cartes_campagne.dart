@@ -996,33 +996,58 @@ class _VueCarteState extends State<VueCarte> {
   Widget _pion(PionCarte p) {
     final gere = _peutGerer(p);
     final enCours = _deplace == p.id;
-    final widgetPion = Opacity(
+    // Seul le cercle se saisit (6/12/2026) : le nom et les effets ne
+    // déplacent pas le pion.
+    return Opacity(
       opacity: _cacheeAuxPj(p) ? 0.45 : 1,
-      child: _contenuPion(p, enCours),
+      child: _contenuPion(p, enCours,
+          poignee: gere ? (cercle) => _deplacable(p, cercle) : null),
     );
-    if (!gere) return widgetPion;
-    return _deplacable(p, widgetPion);
   }
 
-  Widget _contenuPion(PionCarte p, bool enCours) {
+  Widget _contenuPion(PionCarte p, bool enCours,
+      {Widget Function(Widget cercle)? poignee}) {
+    final cercle = Stack(
+      key: Key('cercle-pion-${p.id}'),
+      clipBehavior: Clip.none,
+      children: [
+        IconePion(
+            pion: p,
+            rayon: 16,
+            souligne: enCours,
+            moi: widget.contexte.campagnes.uid),
+        if (_morte(p))
+          Positioned.fill(
+            child: Icon(
+              Icons.close,
+              key: Key('pion-mort-${p.id}'),
+              size: 34,
+              color: OdvCouleurs.red,
+            ),
+          ),
+      ],
+    );
     return Column(
       key: Key('pion-${p.id}'),
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Nom en entier, sur plusieurs lignes si besoin (20/11/2026).
-        Container(
-          constraints: const BoxConstraints(maxWidth: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            p.nom,
-            key: Key('nom-pion-${p.id}'),
-            textAlign: TextAlign.center,
-            softWrap: true,
-            style: const TextStyle(color: Colors.white, fontSize: 11),
+        // Nom en entier, sur plusieurs lignes si besoin (20/11/2026) ; il
+        // laisse passer les gestes vers la carte (6/12/2026).
+        IgnorePointer(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 120),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              p.nom,
+              key: Key('nom-pion-${p.id}'),
+              textAlign: TextAlign.center,
+              softWrap: true,
+              style: const TextStyle(color: Colors.white, fontSize: 11),
+            ),
           ),
         ),
         const SizedBox(height: 2),
@@ -1031,25 +1056,7 @@ class _VueCarteState extends State<VueCarte> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                IconePion(
-                    pion: p,
-                    rayon: 16,
-                    souligne: enCours,
-                    moi: widget.contexte.campagnes.uid),
-                if (_morte(p))
-                  Positioned.fill(
-                    child: Icon(
-                      Icons.close,
-                      key: Key('pion-mort-${p.id}'),
-                      size: 34,
-                      color: OdvCouleurs.red,
-                    ),
-                  ),
-              ],
-            ),
+            poignee?.call(cercle) ?? cercle,
             if (_effets(p) case final effets when effets.isNotEmpty) ...[
               const SizedBox(width: 2),
               Container(
@@ -1094,8 +1101,8 @@ class _VueCarteState extends State<VueCarte> {
     );
   }
 
-  /// Pion qu'on a le droit de gérer : glisser pour le déplacer, toucher
-  /// pour le retirer.
+  /// Pion qu'on a le droit de gérer : glisser son cercle pour le déplacer,
+  /// le toucher pour le retirer.
   Widget _deplacable(PionCarte p, Widget widgetPion) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,

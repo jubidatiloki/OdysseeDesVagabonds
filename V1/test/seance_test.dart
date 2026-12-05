@@ -5230,7 +5230,14 @@ void main() {
       );
       final pions = x.base.pions[x.campagne.id]![port.id]!;
       expect(pions['j1']!.x, 0.5);
-      await tester.drag(find.byKey(const Key('pion-j1')), const Offset(60, 40));
+      // Le nom ne déplace pas le pion, seul le cercle (6/12/2026).
+      await tester.drag(
+          find.byKey(const Key('nom-pion-j1')), const Offset(60, 40),
+          warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(pions['j1']!.x, 0.5);
+      await tester.drag(
+          find.byKey(const Key('cercle-pion-j1')), const Offset(60, 40));
       await tester.pumpAndSettle();
       expect(pions['j1']!.x, greaterThan(0.5));
       expect(pions['j1']!.y, greaterThan(0.5));

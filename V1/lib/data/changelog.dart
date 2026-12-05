@@ -29,6 +29,17 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.93.2',
+    date: '06/12/2026',
+    changements: [
+      (
+        type: _m,
+        texte:
+            'Cartes : un pion se déplace par son cercle seulement, plus par son nom.',
+      ),
+    ],
+  ),
+  (
     version: '0.93.1',
     date: '06/12/2026',
     changements: [
