@@ -43,6 +43,7 @@ import 'package:odyssee_vagabonds/state/compte_controller.dart';
 import 'package:odyssee_vagabonds/state/personnages_controller.dart';
 import 'package:odyssee_vagabonds/state/seance_controller.dart';
 import 'package:odyssee_vagabonds/theme.dart';
+import 'package:odyssee_vagabonds/widgets/cadre_classe.dart';
 import 'package:odyssee_vagabonds/widgets/jauge_animee.dart';
 
 /// Interface de jeu d'une séance (03/11/2026) : tours par initiative en
@@ -5176,11 +5177,31 @@ void main() {
       await ServiceCampagnesMemoire(x.base, 'j1')
           .placerPion(x.campagne, port, pose.deplace(0.5, 0.5));
       await tester.pumpAndSettle();
-      // Anneau vert autour du personnage.
-      final anneau = tester
-          .widget<Container>(find.byKey(const Key('contour-pion-j1')))
-          .decoration! as BoxDecoration;
-      expect((anneau.border! as Border).top.color, OdvCouleurs.green);
+      // Son personnage (6/12/2026) : race et classe cerclées d'orange, plus
+      // d'anneau autour de tout ; celui d'un allié : vert.
+      expect(
+          tester
+              .widget<AvatarClasse>(find.byKey(const Key('contour-pion-j1')))
+              .contour,
+          OdvCouleurs.accent);
+      await ServiceCampagnesMemoire(x.base, 'mj').placerPion(
+          x.campagne,
+          port,
+          const PionCarte(
+              id: 'j2',
+              nom: 'aria',
+              personnage: true,
+              proprietaire: 'j2',
+              allie: true));
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .widget<AvatarClasse>(find.byKey(const Key('contour-pion-j2')))
+              .contour,
+          OdvCouleurs.green);
+      await ServiceCampagnesMemoire(x.base, 'mj').retirerPion(x.campagne, port,
+          const PionCarte(id: 'j2', nom: 'aria', personnage: true));
+      await tester.pumpAndSettle();
       // Nom au-dessus de l'icône : celui du personnage dans la séance.
       final seance = tester.widget<VueCarte>(find.byType(VueCarte)).seance!;
       expect(

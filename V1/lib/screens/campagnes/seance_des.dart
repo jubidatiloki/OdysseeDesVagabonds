@@ -1655,7 +1655,7 @@ class _LanceurState extends State<_Lanceur> with AutomaticKeepAliveClientMixin {
           for (final m in _s.joueursOrdonnes)
             (
               m.uid,
-              IconePion(pion: _s.pionDe(m), rayon: 12),
+              IconePion(pion: _s.pionDe(m), rayon: 12, moi: _s.uid),
               m.personnageNom,
               <String>[]
             ),

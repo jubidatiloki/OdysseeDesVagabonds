@@ -29,6 +29,21 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.93.0',
+    date: '06/12/2026',
+    changements: [
+      (
+        type: _m,
+        texte:
+            'Cartes : pions des PJ cerclés de vert autour de la race et de la classe, sans grand anneau.',
+      ),
+      (
+        type: _a,
+        texte: "Cartes : chaque PJ voit son propre personnage cerclé d'orange.",
+      ),
+    ],
+  ),
+  (
     version: '0.92.2',
     date: '06/12/2026',
     changements: [

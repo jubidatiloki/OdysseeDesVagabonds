@@ -550,12 +550,18 @@ class _VueCarteState extends State<VueCarte> {
                     dragAnchorStrategy: pointerDragAnchorStrategy,
                     feedback: FractionalTranslation(
                       translation: const Offset(-0.5, -0.5),
-                      child: IconePion(pion: p, rayon: 18),
+                      child: IconePion(
+                          pion: p,
+                          rayon: 18,
+                          moi: widget.contexte.campagnes.uid),
                     ),
                     child: ListTile(
                       key: Key('pion-a-placer-${p.id}'),
                       dense: true,
-                      leading: IconePion(pion: p, rayon: 14),
+                      leading: IconePion(
+                          pion: p,
+                          rayon: 14,
+                          moi: widget.contexte.campagnes.uid),
                       title: Text(p.nom, overflow: TextOverflow.ellipsis),
                       onTap: () => _poser(p),
                     ),
@@ -775,7 +781,8 @@ class _VueCarteState extends State<VueCarte> {
               onPressed: () => Navigator.pop(context, p),
               child: Row(
                 children: [
-                  IconePion(pion: p, rayon: 14),
+                  IconePion(
+                      pion: p, rayon: 14, moi: widget.contexte.campagnes.uid),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(p.nom, overflow: TextOverflow.ellipsis),
@@ -1010,7 +1017,11 @@ class _VueCarteState extends State<VueCarte> {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                IconePion(pion: p, rayon: 16, souligne: enCours),
+                IconePion(
+                    pion: p,
+                    rayon: 16,
+                    souligne: enCours,
+                    moi: widget.contexte.campagnes.uid),
                 if (_morte(p))
                   Positioned.fill(
                     child: Icon(
@@ -1965,10 +1976,22 @@ class IconePion extends StatelessWidget {
     required this.pion,
     this.rayon = 16,
     this.souligne = false,
+    this.moi,
   });
 
   final PionCarte pion;
   final double rayon;
+
+  /// Compte qui regarde : le pion de son personnage est cerclé d'orange
+  /// (6/12/2026), ceux des autres PJ de vert.
+  final String? moi;
+
+  /// Couleur des cercles d'un personnage : orange (le sien), sinon celle
+  /// du camp.
+  static Color couleurPersonnage(PionCarte pion, String? moi) =>
+      moi != null && pion.proprietaire == moi
+          ? OdvCouleurs.accent
+          : couleurCampPion(pion);
 
   /// En cours de déplacement : halo doré.
   final bool souligne;
@@ -1979,21 +2002,17 @@ class IconePion extends StatelessWidget {
     final Widget icone;
     final camp = couleurCampPion(pion);
     if (pion.personnage) {
-      // Anneau du camp autour de l'icône du personnage.
-      icone = Container(
+      // Personnage (6/12/2026) : plus d'anneau autour de tout ; l'icône de
+      // race et le médaillon de classe sont cerclés de vert (orange pour
+      // son propre personnage).
+      icone = AvatarClasse(
         key: Key('contour-pion-${pion.id}'),
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: camp, width: 2.5),
-        ),
-        child: AvatarClasse(
-          nom: pion.nom,
-          classeId: pion.classeId.isEmpty ? null : pion.classeId,
-          raceId: pion.raceId.isEmpty ? null : pion.raceId,
-          element: pion.element.isEmpty ? null : pion.element,
-          rayon: rayon,
-        ),
+        nom: pion.nom,
+        classeId: pion.classeId.isEmpty ? null : pion.classeId,
+        raceId: pion.raceId.isEmpty ? null : pion.raceId,
+        element: pion.element.isEmpty ? null : pion.element,
+        rayon: rayon,
+        contour: couleurPersonnage(pion, moi),
       );
     } else {
       final style = pion.famille.isEmpty

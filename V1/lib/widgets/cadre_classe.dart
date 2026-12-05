@@ -382,10 +382,16 @@ class AvatarClasse extends StatelessWidget {
     this.raceId,
     this.element,
     this.rayon = 26,
+    this.contour,
   });
 
   final String nom;
   final String? classeId;
+
+  /// Contour imposé (6/12/2026 : pions des PJ sur les cartes, vert pour les
+  /// alliés, orange pour son personnage), plus épais, autour de l'icône de
+  /// race et du médaillon de classe ; sinon, la couleur de la classe.
+  final Color? contour;
 
   /// Race : son emblème remplace l'initiale (décision 28).
   final String? raceId;
@@ -427,7 +433,8 @@ class AvatarClasse extends StatelessWidget {
                   stops: const [0, 0.5, 0.5, 1],
                 )
               : null,
-          border: Border.all(color: couleur, width: 1.5),
+          border: Border.all(
+              color: contour ?? couleur, width: contour == null ? 1.5 : 2.5),
         ),
         child: EmblemeRace(raceId: race, couleur: trait, taille: rayon * 1.52),
       );
@@ -435,7 +442,7 @@ class AvatarClasse extends StatelessWidget {
       cercle = AvatarPersonnage(
         nom: nom,
         rayon: rayon,
-        couleur: style == null ? null : couleur,
+        couleur: contour ?? (style == null ? null : couleur),
       );
     }
     if (style == null) return cercle;
@@ -456,7 +463,9 @@ class AvatarClasse extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: sombre ? OdvCouleurs.carte : Colors.white,
-                border: Border.all(color: couleur, width: 1.5),
+                border: Border.all(
+                    color: contour ?? couleur,
+                    width: contour == null ? 1.5 : 2),
               ),
               child: IconeMotif(
                 style.motifs.first,
