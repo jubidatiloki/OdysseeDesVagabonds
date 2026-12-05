@@ -2339,6 +2339,16 @@ void main() {
       await tap(tester, find.byKey(const Key('seance-parametres')));
       expect(find.byKey(const Key('resume-parametres')), findsOneWidget);
       expect(find.byKey(const Key('pj-voient-ressources')), findsNothing);
+      // Même présentation que le formulaire du MJ (5/12/2026) : coche ou
+      // croix, valeurs en pastille.
+      expect(find.byKey(const Key('resume-cartes')), findsOneWidget);
+      expect(find.byKey(const Key('resume-pion-oui')), findsOneWidget);
+      expect(find.byKey(const Key('resume-pions-allies-non')), findsOneWidget);
+      expect(
+          tester
+              .widget<Text>(find.byKey(const Key('resume-joueurs-max-valeur')))
+              .data,
+          '5');
     });
 
     testWidgets('attaque sans jet : le joueur subit ou esquive',
@@ -5091,6 +5101,10 @@ void main() {
       // Caché, puis rouvert au bouton « Pion ».
       await tap(tester, find.byKey(const Key('fermer-pions')));
       expect(find.byKey(const Key('panneau-pions')), findsNothing);
+      // Le bouton qui les rouvre est à gauche de la carte (5/12/2026).
+      final vue = find.byKey(Key('vue-carte-${port.id}'));
+      expect(tester.getCenter(find.byKey(const Key('ajouter-pion'))).dx,
+          lessThan(tester.getCenter(vue).dx));
       await tap(tester, find.byKey(const Key('ajouter-pion')));
       expect(find.byKey(const Key('panneau-pions')), findsOneWidget);
       // Glissé sur la carte : posé là où on le lâche.

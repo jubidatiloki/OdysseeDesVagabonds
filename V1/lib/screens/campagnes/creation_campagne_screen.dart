@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/campagne.dart';
+import '../../theme.dart';
 import '../../widgets/consultation.dart';
 import 'campagne_mj_screen.dart';
 import 'campagnes_screen.dart';
@@ -545,7 +546,9 @@ class FormulairePermissions extends StatelessWidget {
   }
 }
 
-/// Paramètres de la campagne, en consultation (joueurs).
+/// Paramètres de la campagne, en consultation (joueurs) : mêmes sections
+/// que le formulaire du MJ (5/12/2026), une coche verte ou une croix grise
+/// par permission, les valeurs dans une pastille.
 class ResumeParametres extends StatelessWidget {
   const ResumeParametres(this.parametres, {super.key});
 
@@ -554,68 +557,123 @@ class ResumeParametres extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = parametres;
-    String oui(bool v) => v ? 'oui' : 'non';
-    final style = Theme.of(context)
-        .textTheme
-        .titleSmall
-        ?.copyWith(fontWeight: FontWeight.w700);
-    Widget lignes(List<String> l) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final t in l)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(t),
+    final theme = Theme.of(context);
+    Widget titre(String cle, IconData icone, String texte) => Padding(
+          key: Key(cle),
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          child: Row(
+            children: [
+              Icon(icone, size: 18, color: theme.colorScheme.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  texte,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
               ),
-          ],
+            ],
+          ),
+        );
+    Widget ligne(String cle, String texte, bool oui) => Padding(
+          key: Key('resume-$cle'),
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                oui ? Icons.check_circle : Icons.cancel_outlined,
+                key: Key('resume-$cle-${oui ? 'oui' : 'non'}'),
+                size: 18,
+                color: oui ? OdvCouleurs.green : theme.disabledColor,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  texte,
+                  style: oui
+                      ? null
+                      : TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
+        );
+    Widget valeur(String cle, String texte, String v) => Padding(
+          key: Key('resume-$cle'),
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              Icon(Icons.tune, size: 18, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(child: Text(texte)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    v,
+                    key: Key('resume-$cle-valeur'),
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
     return Column(
       key: const Key('resume-parametres'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        lignes([
-          'Joueurs au maximum : ${p.joueursMax}',
-          'Fiches visibles par le MJ : ${oui(p.fichesVisiblesMj)}',
-          'Personnage existant accepté : ${oui(p.personnageExistant)}',
-          'Inventaire des joueurs : '
-              '${p.inventaireParMj ? 'défini par le MJ' : 'celui du personnage'}',
-        ]),
-        const SizedBox(height: 8),
-        Text('Hors séance', style: style),
-        const SizedBox(height: 4),
-        lignes([
-          'Inventaire modifiable : ${oui(p.pjInventaireHorsSeance)}',
-          'Compétences modifiables : ${oui(p.pjCompetencesHorsSeance)}',
-          'Montée de niveau : ${oui(p.pjMonteeHorsSeance)}',
-          'Fiches visibles entre PJ : ${oui(p.fichesVisiblesJoueurs)}',
-        ]),
-        const SizedBox(height: 8),
-        Text('Pendant la séance', style: style),
-        const SizedBox(height: 4),
-        lignes([
-          'Actions par tour : '
-              '${p.actionsParTour == 0 ? 'sans limite' : p.actionsParTour}',
-          'Fiches visibles entre PJ : ${oui(p.fichesEntrePj(enSeance: true))}',
-          'PV, PM et PE visibles entre PJ : ${oui(p.pjVoientRessources)}',
-          'PV des créatures visibles : ${oui(p.pjVoientPvCreatures)}',
-          'Fiches des créatures visibles : '
-              '${oui(p.pjVoientFichesCreatures)}',
-          'Bonus et malus des alliés visibles : '
-              '${oui(p.pjVoientEffetsAllies)}',
-          'Bonus et malus des créatures visibles : '
-              '${oui(p.pjVoientEffetsCreatures)}',
-        ]),
-        const SizedBox(height: 8),
-        Text('Cartes', style: style),
-        const SizedBox(height: 4),
-        lignes([
-          'Pion de son personnage géré par le PJ : '
-              '${oui(p.pjGerentLeurPion)}',
-          'Pions des alliés gérés par les PJ : '
-              '${oui(p.pjGerentPionsAllies)}',
-          'Pions à placer affichés à côté de la carte : '
-              '${p.panneauxCarteVisibles ? 'par défaut' : 'au bouton'}',
-        ]),
+        titre(
+            'resume-arrivee', Icons.group_add_outlined, 'Arrivée des joueurs'),
+        valeur('joueurs-max', 'Joueurs au maximum', '${p.joueursMax}'),
+        ligne('personnage-existant', 'Rejoindre avec un personnage existant',
+            p.personnageExistant),
+        valeur('inventaire', 'Inventaire des joueurs',
+            p.inventaireParMj ? 'défini par le MJ' : 'celui du personnage'),
+        ligne('fiches-mj', 'Le MJ voit les fiches des personnages',
+            p.fichesVisiblesMj),
+        titre('resume-hors-seance', Icons.home_outlined, 'Hors séance'),
+        ligne('inventaire-hors-seance', 'Modifier son inventaire',
+            p.pjInventaireHorsSeance),
+        ligne('competences-hors-seance', 'Modifier ses compétences',
+            p.pjCompetencesHorsSeance),
+        ligne('montee-hors-seance', 'Monter de niveau', p.pjMonteeHorsSeance),
+        ligne('fiches-joueurs', 'Voir les fiches des autres PJ',
+            p.fichesVisiblesJoueurs),
+        titre('resume-seance', Icons.casino_outlined, 'Pendant la séance'),
+        valeur('actions-par-tour', 'Actions par tour',
+            p.actionsParTour == 0 ? 'sans limite' : '${p.actionsParTour}'),
+        ligne('fiches-seance', 'Voir les fiches des autres PJ',
+            p.fichesEntrePj(enSeance: true)),
+        ligne('ressources', 'Voir les PV, PM et PE des autres PJ',
+            p.pjVoientRessources),
+        ligne(
+            'pv-creatures', 'Voir les PV des créatures', p.pjVoientPvCreatures),
+        ligne('fiches-creatures', 'Voir les fiches des créatures',
+            p.pjVoientFichesCreatures),
+        ligne('effets-allies', 'Voir les bonus et malus des alliés',
+            p.pjVoientEffetsAllies),
+        ligne('effets-creatures', 'Voir les bonus et malus des créatures',
+            p.pjVoientEffetsCreatures),
+        titre('resume-cartes', Icons.map_outlined, 'Cartes'),
+        ligne('pion', 'Placer et déplacer le pion de son personnage',
+            p.pjGerentLeurPion),
+        ligne('pions-allies', 'Gérer les pions des alliés',
+            p.pjGerentPionsAllies),
+        valeur('panneaux-carte', 'Pions à placer à côté de la carte',
+            p.panneauxCarteVisibles ? 'affichés' : 'au bouton'),
       ],
     );
   }

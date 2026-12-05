@@ -29,6 +29,22 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.92.0',
+    date: '05/12/2026',
+    changements: [
+      (
+        type: _m,
+        texte:
+            'Campagne : permissions lisibles pour les PJ (sections, coches vertes, valeurs en pastille).',
+      ),
+      (
+        type: _m,
+        texte:
+            'Cartes : pions à placer repliés, le bouton « Pions » est à gauche de la carte.',
+      ),
+    ],
+  ),
+  (
     version: '0.91.1',
     date: '05/12/2026',
     changements: [

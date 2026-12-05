@@ -1748,20 +1748,31 @@ class _VueCarteState extends State<VueCarte> {
             ),
           ),
         ),
-        // Boutons en haut à droite : pions, réglages du MJ.
+        // Pions à placer repliés (5/12/2026) : le bouton qui les rouvre
+        // est à gauche de la carte, là où ils s'affichent.
+        if (peutAjouter && _pionsPlace && !_pionsLarge)
+          Positioned(
+            top: 8,
+            left: 8,
+            child: FilledButton.tonalIcon(
+              key: const Key('ajouter-pion'),
+              onPressed: () => setState(() => _pionsLarge = true),
+              icon: const Icon(Icons.chevron_right),
+              label: const Text('Pions'),
+            ),
+          ),
+        // Boutons en haut à droite : pions (écran étroit), réglages du MJ.
         Positioned(
           top: 8,
           right: 8,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (peutAjouter && !(_pionsPlace && _pionsLarge))
+              // Écran étroit : la fenêtre des pions, à droite.
+              if (peutAjouter && !_pionsPlace)
                 FilledButton.tonalIcon(
                   key: const Key('ajouter-pion'),
-                  // Écran large : ouvre les pions à placer, à gauche.
-                  onPressed: _pionsPlace
-                      ? () => setState(() => _pionsLarge = true)
-                      : () => _ajouter(poses),
+                  onPressed: () => _ajouter(poses),
                   icon: const Icon(Icons.person_pin_circle_outlined),
                   label: const Text('Pion'),
                 ),
