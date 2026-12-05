@@ -29,6 +29,17 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.91.1',
+    date: '05/12/2026',
+    changements: [
+      (
+        type: _c,
+        texte:
+            'Notes personnelles : une seule note pour toute la campagne (les anciennes, par séance, y sont reprises).',
+      ),
+    ],
+  ),
+  (
     version: '0.91.0',
     date: '05/12/2026',
     changements: [

@@ -1215,7 +1215,7 @@ class SeanceController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Script (MJ) ou notes de séance (PJ).
+  /// Script (MJ) ou notes personnelles de la campagne (PJ).
   String get texte => _texte;
 
   Future<void> _chargerTexte() async {
@@ -1225,7 +1225,7 @@ class SeanceController extends ChangeNotifier {
     await campagnes.agir((_) async {
       _texte = c.estMj(uid)
           ? (await s.lirePrive(c.id)).script
-          : await s.seance.lireNote(c, _numero);
+          : await notesPersonnelles(s.seance, c);
     });
     notifyListeners();
   }
@@ -2824,7 +2824,7 @@ class SeanceController extends ChangeNotifier {
         ),
       );
 
-  /// Enregistre le script (MJ) ou les notes de séance (PJ).
+  /// Enregistre le script (MJ) ou les notes personnelles (PJ, campagne).
   Future<String?> enregistrerTexte(String texte) => _agir((s, c) async {
         if (estMj) {
           final service = _service!;
@@ -2834,7 +2834,7 @@ class SeanceController extends ChangeNotifier {
             PriveCampagne(script: texte, notes: p.notes),
           );
         } else {
-          await s.ecrireNote(c, _numero, texte);
+          await s.ecrireNotesPersonnelles(c, texte);
         }
         _texte = texte;
       });

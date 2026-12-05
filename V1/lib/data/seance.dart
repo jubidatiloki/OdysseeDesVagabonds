@@ -120,9 +120,16 @@ abstract class ServiceSeance {
     String? sante,
   });
 
-  /// Joueur : notes personnelles d'une séance (lui seul peut les lire).
+  /// Joueur : anciennes notes personnelles d'une séance (avant le
+  /// 5/12/2026 ; lui seul peut les lire), reprises dans [notesPersonnelles].
   Future<String> lireNote(Campagne c, int numero);
   Future<void> ecrireNote(Campagne c, int numero, String texte);
+
+  /// Joueur (5/12/2026) : ses notes personnelles de la campagne, les mêmes
+  /// en séance et hors séance ; null tant qu'il ne les a jamais
+  /// enregistrées.
+  Future<String?> lireNotesPersonnelles(Campagne c);
+  Future<void> ecrireNotesPersonnelles(Campagne c, String texte);
 
   /// Bonus et malus donnés pendant la séance (18/11/2026) : lus par toute la
   /// table ; posés par un joueur ou le MJ, à son nom ; retirés par leur auteur
@@ -477,6 +484,15 @@ class ServiceSeanceMemoire implements ServiceSeance {
     _partie(c).notes['$uid/$numero'] = texte;
   }
 
+  @override
+  Future<String?> lireNotesPersonnelles(Campagne c) async =>
+      _partie(c).notes['$uid/campagne'];
+
+  @override
+  Future<void> ecrireNotesPersonnelles(Campagne c, String texte) async {
+    _partie(c).notes['$uid/campagne'] = texte;
+  }
+
   void _exigerMembre(Campagne c) {
     final a = base.campagnes[c.id] ?? c;
     if (!a.estMj(uid) && !a.joueurs.contains(uid)) {
@@ -520,4 +536,20 @@ class ServiceSeanceMemoire implements ServiceSeance {
     _partie(c).bonus.remove(bonus.id);
     base.signaler();
   }
+}
+
+/// Notes personnelles du joueur dans la campagne (5/12/2026). Jamais
+/// enregistrées : ses anciennes notes, séance par séance, sont reprises
+/// (« Séance 2 » puis le texte), pour ne rien perdre.
+Future<String> notesPersonnelles(ServiceSeance s, Campagne c) async {
+  final texte = await s.lireNotesPersonnelles(c);
+  if (texte != null) return texte;
+  final derniere = c.seance?.numero ?? 0;
+  final anciennes = await Future.wait([
+    for (var n = 1; n <= derniere; n++) s.lireNote(c, n),
+  ]);
+  return [
+    for (final (i, t) in anciennes.indexed)
+      if (t.trim().isNotEmpty) '${c.titreSeance(i + 1)}\n${t.trim()}',
+  ].join('\n\n');
 }

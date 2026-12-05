@@ -1359,7 +1359,7 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
-                  hintText: 'Visibles par toi seul, pour cette séance.',
+                  hintText: 'Pour toute la campagne, visibles par toi seul.',
                 ),
               ),
             ),
@@ -1387,7 +1387,7 @@ class _EditeurSeanceState extends State<_EditeurSeance> {
         const SizedBox(height: 4),
         Text(mj
             ? 'Visible du MJ seulement.'
-            : 'Visibles par toi seul, pour cette séance.'),
+            : 'Pour toute la campagne, visibles par toi seul.'),
         const SizedBox(height: 12),
         TextField(
           key: const Key('texte-seance'),

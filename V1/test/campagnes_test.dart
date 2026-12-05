@@ -593,17 +593,14 @@ void main() {
       await tester.scrollUntilVisible(
           find.byKey(const Key('notes-personnelles')), 200);
       await tap(tester, find.byKey(const Key('notes-personnelles')));
-      // Dernière séance au départ.
-      expect(find.text('Clé du puits'), findsOneWidget);
+      // Une seule note pour la campagne, où les anciennes sont reprises.
+      expect(find.text('Séance 1\nLe maire ment\n\nSéance 2\nClé du puits'),
+          findsOneWidget);
       await tester.enterText(
           find.byKey(const Key('texte-notes-perso')), 'Clé du puits, à droite');
       await tap(tester, find.byKey(const Key('enregistrer-notes-perso')));
-      expect(await j1.lireNote(base.campagnes[c.id]!, 2),
+      expect(await j1.lireNotesPersonnelles(base.campagnes[c.id]!),
           'Clé du puits, à droite');
-      // Une autre séance.
-      await tap(tester, find.byKey(const Key('notes-perso-seance')));
-      await tap(tester, find.text('Séance 1').last);
-      expect(find.text('Le maire ment'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       x.campagnes.dispose();

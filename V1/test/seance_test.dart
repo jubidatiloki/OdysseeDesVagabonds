@@ -898,6 +898,29 @@ void main() {
     expect(await j2.lireNote(c, 1), isEmpty);
   });
 
+  test(
+      'notes personnelles (5/12/2026) : une par campagne, anciennes notes '
+      'par séance reprises', () async {
+    final p = await _partie();
+    final mj = ServiceCampagnesMemoire(p.base, 'mj');
+    await mj.terminerSeance(p.campagne);
+    await mj.demarrerSeance(p.base.campagnes[p.campagne.id]!);
+    final c = p.base.campagnes[p.campagne.id]!;
+    final j1 = ServiceCampagnesMemoire(p.base, 'j1').seance;
+    final j2 = ServiceCampagnesMemoire(p.base, 'j2').seance;
+    await j1.ecrireNote(c, 1, 'Le maire ment');
+    await j1.ecrireNote(c, 2, ' Clé du puits ');
+    // Jamais enregistrées : les anciennes sont reprises, séance par séance.
+    expect(await j1.lireNotesPersonnelles(c), isNull);
+    expect(await notesPersonnelles(j1, c),
+        'Séance 1\nLe maire ment\n\nSéance 2\nClé du puits');
+    expect(await notesPersonnelles(j2, c), isEmpty);
+    // Enregistrées : elles seules comptent.
+    await j1.ecrireNotesPersonnelles(c, 'Tout en un');
+    expect(await notesPersonnelles(j1, c), 'Tout en un');
+    expect(await notesPersonnelles(j2, c), isEmpty);
+  });
+
   test('contrôleur : ressources et résumé publiés par le joueur', () async {
     final p = await _partie();
     final personnages = PersonnagesController(
@@ -2177,7 +2200,8 @@ void main() {
           find.byKey(const Key('texte-seance')), 'Se méfier du maire');
       await tap(tester, find.byKey(const Key('enregistrer-texte-seance')));
       final partie = x.base.parties[x.campagne.id]!;
-      expect(partie.notes['j1/1'], 'Se méfier du maire');
+      // Une seule note pour la campagne (5/12/2026).
+      expect(partie.notes['j1/campagne'], 'Se méfier du maire');
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
 

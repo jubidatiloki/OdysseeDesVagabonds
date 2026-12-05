@@ -463,6 +463,26 @@ class FirestoreServiceSeance implements ServiceSeance {
   Future<void> ecrireNote(Campagne c, int numero, String texte) =>
       _note(c, numero).set({'texte': texte});
 
+  /// Notes personnelles de la campagne (5/12/2026) : document « campagne »
+  /// à côté des anciennes notes par séance (mêmes règles : le joueur seul).
+  DocumentReference<Map<String, dynamic>> _notesPerso(Campagne c) =>
+      _campagne(c)
+          .collection('notesJoueurs')
+          .doc(uid)
+          .collection('seances')
+          .doc('campagne');
+
+  @override
+  Future<String?> lireNotesPersonnelles(Campagne c) async {
+    final d = await _notesPerso(c).get();
+    if (!d.exists) return null;
+    return d.data()?['texte'] as String? ?? '';
+  }
+
+  @override
+  Future<void> ecrireNotesPersonnelles(Campagne c, String texte) =>
+      _notesPerso(c).set({'texte': texte});
+
   CollectionReference<Map<String, dynamic>> _bonus(Campagne c) =>
       _campagne(c).collection('bonus');
 
