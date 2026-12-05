@@ -4824,9 +4824,17 @@ void main() {
         greaterThanOrEqualTo(
             tester.getTopRight(find.byKey(Key('vue-carte-${port.id}'))).dx),
       );
-      // Tout couvrir, puis tout découvrir.
+      // Tout couvrir, puis tout découvrir. Enregistré 3 s après la dernière
+      // modification (6/12/2026), pas à chaque case.
       await tap(tester, find.byKey(const Key('brouillard-tout')));
+      expect(enLigne().brouillard, isEmpty);
+      expect(find.byKey(const Key('brouillard-en-attente')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(enLigne().brouillard, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
       expect(enLigne().brouillard.length, GrilleCarte(port).total);
+      expect(find.byKey(const Key('brouillard-en-attente')), findsNothing);
       // Le MJ voit dessous (brouillard voilé).
       expect(
         (tester
@@ -4836,12 +4844,21 @@ void main() {
         isFalse,
       );
       await tap(tester, find.byKey(const Key('brouillard-rien')));
-      expect(enLigne().brouillard, isEmpty);
-      // Pinceau : toucher une case la cache.
-      await tap(tester, find.byKey(const Key('brouillard-pinceau')));
-      await tester.tapAt(tester.getCenter(find.byKey(const Key('zone-carte'))));
+      await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(enLigne().brouillard.length, 1);
+      expect(enLigne().brouillard, isEmpty);
+      // Pinceau : toucher une case la cache ; plusieurs touches rapprochées,
+      // un seul enregistrement à la fin.
+      await tap(tester, find.byKey(const Key('brouillard-pinceau')));
+      final centre = tester.getCenter(find.byKey(const Key('zone-carte')));
+      await tester.tapAt(centre);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.tapAt(centre + const Offset(60, 0));
+      await tester.pump(const Duration(seconds: 2));
+      expect(enLigne().brouillard, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(enLigne().brouillard.length, 2);
       // Marqueur : posé au centre.
       await tap(tester, find.byKey(const Key('ajouter-marqueur-fumee')));
       expect(x.base.marqueurs[x.campagne.id]![port.id]!.length, 1);

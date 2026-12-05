@@ -452,6 +452,13 @@ class _VueCarteState extends State<VueCarte> {
   /// Brouillard de guerre (4/12/2026) : cases cachées aux PJ ; MJ : pinceau
   /// actif, et ce que fait le glissement en cours (cacher ou montrer).
   late Set<int> _brouillard = {...widget.carte.brouillard};
+
+  /// Brouillard modifié par le MJ, enregistré après [_delaiBrouillard] sans
+  /// autre modification (6/12/2026) : un seul envoi pour tout un coup de
+  /// pinceau, pas un par case.
+  Timer? _sauvegardeBrouillard;
+  var _brouillardEnAttente = false;
+  static const _delaiBrouillard = Duration(seconds: 3);
   var _pinceau = false;
   bool? _pinceauCache;
 
@@ -592,6 +599,14 @@ class _VueCarteState extends State<VueCarte> {
     for (final a in _abonnements) {
       a.cancel();
     }
+    // Brouillard pas encore enregistré : enregistré en quittant la carte.
+    _sauvegardeBrouillard?.cancel();
+    final s = _service;
+    if (_brouillardEnAttente && s != null) {
+      unawaited(s
+          .modifierCarte(widget.campagne, _carteReglee)
+          .then((_) {}, onError: (Object _) {}));
+    }
     super.dispose();
   }
 
@@ -729,8 +744,10 @@ class _VueCarteState extends State<VueCarte> {
       _decalageX = widget.carte.decalageX;
       _decalageY = widget.carte.decalageY;
     }
-    // Brouillard changé ailleurs (pas pendant un coup de pinceau).
+    // Brouillard changé ailleurs (pas pendant un coup de pinceau, ni avant
+    // l'enregistrement de celui du MJ).
     if (_pinceauCache == null &&
+        !_brouillardEnAttente &&
         (ancien.carte.id != widget.carte.id ||
             !_memesCases(ancien.carte.brouillard, widget.carte.brouillard))) {
       _brouillard = {...widget.carte.brouillard};
@@ -1138,6 +1155,13 @@ class _VueCarteState extends State<VueCarte> {
               key: const Key('brouillard-nombre'),
               style: theme.textTheme.bodySmall,
             ),
+            if (_brouillardEnAttente)
+              Text(
+                'Enregistré 3 s après la dernière modification…',
+                key: const Key('brouillard-en-attente'),
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(fontStyle: FontStyle.italic),
+              ),
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
@@ -1164,9 +1188,23 @@ class _VueCarteState extends State<VueCarte> {
 
   Future<void> _changerBrouillard(Set<int> cases) async {
     setState(() => _brouillard = cases);
+    _planifierBrouillard();
+  }
+
+  /// Enregistrement du brouillard dans [_delaiBrouillard], repoussé à
+  /// chaque modification.
+  void _planifierBrouillard() {
+    _sauvegardeBrouillard?.cancel();
+    setState(() => _brouillardEnAttente = true);
+    _sauvegardeBrouillard = Timer(_delaiBrouillard, _enregistrerBrouillard);
+  }
+
+  Future<void> _enregistrerBrouillard() async {
+    _sauvegardeBrouillard?.cancel();
     final s = _service;
-    if (s == null) return;
+    if (s == null || !mounted) return;
     await _agir(() => s.modifierCarte(widget.campagne, _carteReglee));
+    if (mounted) setState(() => _brouillardEnAttente = false);
   }
 
   /// Coup de pinceau sur une case : la première décide (cacher ou montrer).
@@ -1184,7 +1222,7 @@ class _VueCarteState extends State<VueCarte> {
 
   Future<void> _finPinceau() async {
     _pinceauCache = null;
-    await _changerBrouillard({..._brouillard});
+    _planifierBrouillard();
   }
 
   /// MJ (4/12/2026) : marqueurs à poser (fumée, feu…).

@@ -29,6 +29,17 @@ const _c = TypeChangement.correction;
 
 const List<VersionChangelog> kChangelog = [
   (
+    version: '0.93.1',
+    date: '06/12/2026',
+    changements: [
+      (
+        type: _m,
+        texte:
+            'Cartes : brouillard de guerre enregistré 3 s après la dernière modification du MJ.',
+      ),
+    ],
+  ),
+  (
     version: '0.93.0',
     date: '06/12/2026',
     changements: [
